@@ -3,7 +3,7 @@ package vxp;
 import java.util.Vector;
 
 /**
- * Graphics subsystem, ported from KaiMRE engine.js (class v_124 graphics runtime, lines ~2988-4000 and 6814-7060):
+ * Graphics subsystem, ported from MRE runtime (class v_124 graphics runtime, lines ~2988-4000 and 6814-7060):
  *   arena  : num_118 = 0x60000000 base, v_119 = 8 MiB size (2990-2991); allocBytes 3028, releaseBytes 3044
  *   layers : createLayer 3050 (handle from nextHandle=1), deleteLayer 3117 area, getLayerBuffer, activeLayer, ensureScreenLayer
  *   canvas : createCanvas (header num_123=32 bytes + pixels), canvasBuffer returns header address
@@ -78,7 +78,7 @@ public final class Gfx {
     public int arenaUsed() { return arenaTop - ARENA_BASE; }
 
     // ---- arena (allocBytes 3028 / releaseBytes 3044) ----
-    /** Returns the block address, or throws "graphics arena exhausted" like KaiMRE. */
+    /** Returns the block address, or throws "graphics arena exhausted" like MRE runtime. */
     public int allocBytes(int n) {
         int need = (n + 3) & ~3;
         if (need <= 0) throw new IllegalStateException("graphics arena exhausted");
@@ -157,9 +157,9 @@ public final class Gfx {
     /** Layer by handle, or null. */
     public Layer layer(int h) { return (Layer) layers.get(h); }
     /** Canvas by header address, or null. */
-    /** engine.js 5443 imageWidth: canvas width, else layer width; 0 when unknown. */
+    /** imageWidth: canvas width, else layer width; 0 when unknown. */
     public int imageWidth(int h) { Canvas c = canvas(h); if (c != null) return c.w; Layer l = layer(h); return l != null ? l.w : 0; }
-    /** engine.js imageHeight: canvas height, else layer height; 0 when unknown. */
+    /** imageHeight: canvas height, else layer height; 0 when unknown. */
     public int imageHeight(int h) { Canvas c = canvas(h); if (c != null) return c.h; Layer l = layer(h); return l != null ? l.h : 0; }
         public Canvas canvas(int h) { return (Canvas) canvases.get(h); }
     /** All layers in creation order. */
@@ -189,7 +189,7 @@ public final class Gfx {
         return handle;
     }
 
-    /** deleteLayer (KaiMRE): -1 if absent; releases the arena block; screen and active handles updated. */
+    /** deleteLayer (MRE runtime): -1 if absent; releases the arena block; screen and active handles updated. */
     public int deleteLayer(int handle) {
         Layer l = (Layer) layers.remove(handle);
         if (l == null) return NONE;
@@ -250,7 +250,7 @@ public final class Gfx {
         return header;
     }
 
-    /** canvasBuffer: returns the canvas header address (KaiMRE returns header ?? buf), or 0. */
+    /** canvasBuffer: returns the canvas header address (MRE runtime returns header ?? buf), or 0. */
     /** Canvas found by header address or by pixel-buffer address (surfacesByHandle / surfacesByAddr). */
     public Canvas canvasAny(int handle) {
         Canvas c = canvas(handle);
@@ -260,7 +260,7 @@ public final class Gfx {
     }
 
     /**
-     * setCanvasTransparentColor (engine.js 3228): stores color & 0xFFFF (or -1), clears alpha.
+     * setCanvasTransparentColor: stores color & 0xFFFF (or -1), clears alpha.
      * Returns 0, or -1 when no canvas has the handle.
      */
     public int setCanvasTransparentColor(int handle, int color) {
@@ -270,7 +270,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** engine.js fn_89: RGB888 -> RGB565 (clamp each channel, scale with rounding). */
+    /** fn_89: RGB888 -> RGB565 (clamp each channel, scale with rounding). */
     public static int rgb565(int r, int g, int b) {
         int rr = (clamp8(r) * 31 + 127) / 255, gg = (clamp8(g) * 63 + 127) / 255, bb = (clamp8(b) * 31 + 127) / 255;
         return ((rr << 11) | (gg << 5) | bb) & 0xFFFF;
@@ -279,7 +279,7 @@ public final class Gfx {
     static int clamp8(int v) { return v < 0 ? 0 : v > 255 ? 255 : v & 255; }
 
     /**
-     * loadImage (engine.js 3185): decodes an image, creates a canvas of its size, uploads RGB565,
+     * loadImage: decodes an image, creates a canvas of its size, uploads RGB565,
      * copies the alpha mask. Returns the canvas handle, or 0 when decoding or allocation fails.
      */
     public int loadImage(byte[] data) {
@@ -300,7 +300,7 @@ public final class Gfx {
         return h;
     }
 
-    /** getImageBuffer (engine.js 3199): buffer of a canvas handle (header key) or of a layer; 0 otherwise. */
+    /** getImageBuffer: buffer of a canvas handle (header key) or of a layer; 0 otherwise. */
     public int getImageBuffer(int handle) {
         Canvas c = canvas(handle);
         if (c != null) return c.buf;
@@ -308,7 +308,7 @@ public final class Gfx {
         return l != null ? l.buf : 0;
     }
 
-    /** releaseCanvas (engine.js 3103): removes the canvas and frees its block. */
+    /** releaseCanvas: removes the canvas and frees its block. */
     public int releaseCanvas(int handle) {
         Canvas c = canvasAny(handle);
         if (c == null) return NONE;
@@ -317,7 +317,7 @@ public final class Gfx {
         return 0;
     }
 
-    // ---- clip (engine.js setClip 3665, resetClip 3682, setLayerClip 3686, resetLayerClip 3703) ----
+    // ---- clip ----
     /** resolveLayerHandle (3172): 0, -1 or NONE map to the draw target. */
     public int resolveLayerHandle(int h) { return (h == 0 || h == NONE) ? drawTarget() : h; }
 
@@ -361,7 +361,7 @@ public final class Gfx {
         return 0;
     }
 
-    // ---- blend and blt (engine.js fn_90 2251, fn_92 847, blt 3361) ----
+    // ---- blend and blt ----
     /** fn_90: RGB565 -> expanded 8-bit channels {r, g, b}. */
     static int[] expand565(int c) {
         int v = c & 0xFFFF;
@@ -382,7 +382,7 @@ public final class Gfx {
     /** Surface fields used by blt, read from a Layer or a Canvas (null when the handle is unknown). */
     private static final class Surf {
         final int buf, w, h, trans;
-        final int[] clip;   // null for a canvas (KaiMRE canvas.clip is null): full surface
+        final int[] clip;   // null for a canvas (MRE runtime canvas.clip is null): full surface
         final byte[] alpha;
         Surf(int buf, int w, int h, int trans, int[] clip, byte[] alpha) {
             this.buf = buf; this.w = w; this.h = h; this.trans = trans; this.clip = clip; this.alpha = alpha;
@@ -434,7 +434,7 @@ public final class Gfx {
         return null;
     }
 
-    /** cleanSurface (engine.js 2776): fills the whole surface with one 16-bit colour; -1 for a missing surface. */
+    /** cleanSurface: fills the whole surface with one 16-bit colour; -1 for a missing surface. */
     public int cleanSurface(int handle, int color) {
         Object[] tg = target(handle);
         if (tg == null) return NONE;
@@ -444,7 +444,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** fillEllipseBuffer (engine.js 2873): ellipse inscribed in (x,y,w,h), clipped; pixel centres tested as in KaiMRE. */
+    /** fillEllipseBuffer: ellipse inscribed in (x,y,w,h), clipped; pixel centres tested as in MRE runtime. */
     public int fillEllipse(int handle, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0) return 0;
         Object[] tg = target(handle);
@@ -467,7 +467,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** gradientPaintRect (engine.js 2792): linear / radial blend between two 16-bit colours, mode = low 3 bits. */
+    /** gradientPaintRect: linear / radial blend between two 16-bit colours, mode = low 3 bits. */
     public int gradientPaintRect(int handle, int x1, int y1, int x2, int y2, int c1, int c2, int mode) {
         Object[] tg = target(handle);
         if (tg == null) return NONE;
@@ -499,16 +499,16 @@ public final class Gfx {
         return 0;
     }
 
-    /** Ie (engine.js 1839): RGB565 to 8-bit channels, bit-replicated. */
+    /** Ie: RGB565 to 8-bit channels, bit-replicated. */
     static int[] ie(int e) {
         int r = (e >>> 11) & 31, gr = (e >>> 5) & 63, b = e & 31;
         return new int[]{ (r << 3) | (r >>> 2), (gr << 2) | (gr >>> 4), (b << 3) | (b >>> 2) };
     }
 
-    /** Mt (engine.js): clamp to 0..255 then truncate. */
+    /** Mt: clamp to 0..255 then truncate. */
     static int clampTrunc(double v) { return v < 0 ? 0 : v > 255 ? 255 : (int) v; }
 
-    /** canvasFrameCount (engine.js 2631): 1 when the address is a canvas buffer, else 0. */
+    /** canvasFrameCount: 1 when the address is a canvas buffer, else 0. */
     public int canvasFrameCount(int buf) {
         for (int i = 0; i < canvases.size(); i++) {
             Canvas c = (Canvas) canvases.valueAt(i);
@@ -517,7 +517,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** drawImageFromMemory (engine.js 3244): decode the bytes into a temporary image, blit it, release it. */
+    /** drawImageFromMemory: decode the bytes into a temporary image, blit it, release it. */
     public int drawImageFromMemory(int dst, int x, int y, byte[] data) {
         if (data == null || data.length == 0) return -1;
         int img = loadImage(data);
@@ -563,8 +563,8 @@ public final class Gfx {
     }
 
     /**
-     * vm_graphic_blt (engine.js blt 3361). Arguments: dst handle, dst x, dst y, src handle, src x, src y,
-     * width, height (the ninth engine.js argument is unused by the body and not passed here).
+     * vm_graphic_blt. Arguments: dst handle, dst x, dst y, src handle, src x, src y,
+     * width, height (the ninth argument is unused by the body and not passed here).
      * Returns 0, or -1 for unknown surfaces or non-positive size.
      */
     public int blt(int dstH, int dstX, int dstY, int srcH, int srcX, int srcY, int w, int h) {
@@ -623,7 +623,7 @@ public final class Gfx {
 
     // ---- drawing ----
     /** fillRect 3442: clip to the surface clip and bounds; writes RGB565 with no alpha. Returns 0 or -1. */
-    /** createLayer with a guest-supplied buffer (layer_ex; KaiMRE createLayer k != -1). Falls back to allocation. */
+    /** createLayer with a guest-supplied buffer (layer_ex; MRE runtime createLayer k != -1). Falls back to allocation. */
     public int createLayerExternal(int x, int y, int w, int h, int transparent, int ext) {
         if (ext == 0 || w <= 0 || h <= 0 || w > MAX_DIM || h > MAX_DIM || !mem.mapped(ext, w * h * 2))
             return createLayer(x, y, w, h, transparent);
@@ -636,7 +636,7 @@ public final class Gfx {
         return handle;
     }
 
-    /** drawLineBuffer / drawLineOnSurface (engine.js 3091-3121): Bresenham, same clip rule and stop rule as KaiMRE. */
+    /** drawLineBuffer / drawLineOnSurface: Bresenham, same clip rule and stop rule as MRE runtime. */
     public int drawLine(int handle, int x1, int y1, int x2, int y2, int color) {
         int hd = (handle == 0 || handle == NONE) ? drawTarget() : handle;
         Object s = surface(hd);
@@ -667,7 +667,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** setPixelOnSurface (engine.js 2676): -1 for a missing surface or an out-of-bounds point; clipped points return 0 untouched. */
+    /** setPixelOnSurface: -1 for a missing surface or an out-of-bounds point; clipped points return 0 untouched. */
     public int setPixel(int handle, int x, int y, int color) {
         Object s = surface(handle);
         int buf, sw_, sh_;
@@ -681,7 +681,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** drawRectBuffer (engine.js 3088): four 1-pixel fills. Early return for an empty rect is 1 (KaiMRE returns true). */
+    /** drawRectBuffer: four 1-pixel fills. Early return for an empty rect is 1 (MRE runtime returns true). */
     public int drawRect(int handle, int x, int y, int w, int h, int color) {
         if (w <= 0 || h <= 0) return 1;
         fillRect(handle, x, y, w, 1, color);
@@ -690,7 +690,7 @@ public final class Gfx {
         return fillRect(handle, x + w - 1, y, 1, h, color);
     }
 
-    /** drawRoundRectBuffer (engine.js 2821): outline of a rounded rectangle, clipped per pixel. */
+    /** drawRoundRectBuffer: outline of a rounded rectangle, clipped per pixel. */
     public int drawRoundRect(int handle, int x, int y, int w, int h, int rad, int color) {
         if (w <= 0 || h <= 0) return 0;
         Object s = surface(handle);
@@ -725,7 +725,7 @@ public final class Gfx {
         mem.w16(buf + (gy * sw_ + gx) * 2, px);
     }
 
-    /** fillPolygonOnSurface (engine.js 3037): even-odd scanline fill at pixel centres, clipped. */
+    /** fillPolygonOnSurface: even-odd scanline fill at pixel centres, clipped. */
     public int fillPolygon(int handle, int[] xs, int[] ys, int color) {
         Object s = surface(handle);
         int buf, sw_, sh_, cx, cy, cw, ch;
@@ -768,7 +768,7 @@ public final class Gfx {
         return 0;
     }
 
-    /** strokePolygonOnSurface (engine.js 3079): closed outline using drawLine. */
+    /** strokePolygonOnSurface: closed outline using drawLine. */
     public int strokePolygon(int handle, int[] xs, int[] ys, int color) {
         int n = Math.min(xs.length, ys.length);
         if (n < 2) return 0;
@@ -861,7 +861,7 @@ public final class Gfx {
         return out;
     }
 
-    /** clearLayerBg (engine.js 3131 area): fills the whole layer with transparent color (or 0). */
+    /** clearLayerBg: fills the whole layer with transparent color (or 0). */
     public int clearLayerBg(int handle) {
         Layer l = layer(handle);
         if (l == null) return NONE;
@@ -888,7 +888,7 @@ public final class Gfx {
         return l == null ? -1 : drawTextSurface(l.handle, x, y, text, maxW, color);
     }
 
-    /** engine.js fillRoundRectBuffer (3588): corner radius clamped to min(w,h)/2; r=0 falls back to fillRect. */
+    /** fillRoundRectBuffer (3588): corner radius clamped to min(w,h)/2; r=0 falls back to fillRect. */
     public int fillRoundRect(int handle, int x, int y, int w, int h, int rx, int color) {
         if (w <= 0 || h <= 0) return 0;
         Surf t = surf(handle);

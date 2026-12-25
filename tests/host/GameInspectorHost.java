@@ -1,4 +1,4 @@
-// Host check of the on-device logic: prints what GameInspector.describeBytes returns for game.vxp.
+// Host check of the on-device logic: prints what GameInspector.describeBytes returns for a sample game file.
 import mre.GameInspector;
 public class GameInspectorHost {
     public static void main(String[] a) throws Exception {

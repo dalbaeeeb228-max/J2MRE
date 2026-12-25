@@ -1,10 +1,10 @@
 package vxp;
 
 /**
- * printf-style formatting for vm_vsprintf, ported from KaiMRE (engine.js vm_vsprintf).
+ * printf-style formatting for vm_vsprintf, ported from MRE runtime.
  * Arguments come from the guest va_list at vaPtr: 32-bit words, doubles 8-byte aligned.
  * Supported: flags - + space 0 #, width and precision (also *), length modifiers (ignored),
- * conversions d i u o x X c s p f F e E g G %. "%ls"/"%ws" are not wide here, as in KaiMRE.
+ * conversions d i u o x X c s p f F e E g G %. "%ls"/"%ws" are not wide here, as in MRE runtime.
  * Floats are formatted with integer arithmetic (CLDC has no float formatter); range is limited to what
  * a long holds after scaling, which covers normal game output.
  */

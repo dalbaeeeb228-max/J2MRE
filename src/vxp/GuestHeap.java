@@ -3,7 +3,7 @@ package vxp;
 import java.util.Vector;
 
 /**
- * Port of the KaiMRE heap (engine.js class v_126, lines 4038-4170): first-fit blocks sorted
+ * Port of the MRE runtime heap: first-fit blocks sorted
  * by start, split when the remainder is at least 8 bytes, coalescing with free neighbours,
  * alignment 8 by default. Created by the runtime with base 0x02000000 and heapSize
  * 16 MiB (constructor defaults, lines 5014-5016; construction at line 5058).
@@ -46,7 +46,7 @@ public final class GuestHeap {
     public int base() { return base; }
     public int capacity() { return capacity; }
 
-    /** Binary search like engine.js search(): index if found, else ~insertionPoint. */
+    /** Binary search like search(): index if found, else ~insertionPoint. */
     int search(int addr) {
         int lo = 0, hi = blocks.size();
         while (lo < hi) {

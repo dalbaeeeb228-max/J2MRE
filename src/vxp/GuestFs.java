@@ -6,7 +6,7 @@ import java.util.Hashtable;
 import java.util.Vector;
 
 /**
- * Port of KaiMRE's virtual file system (engine.js class v_143, lines 4279-4935). CLDC 1.1 port.
+ * Port of MRE runtime virtual file system. CLDC 1.1 port.
  *
  * Source-confirmed: drives C and E, path normalization (normalizeGuestPath 4290..),
  * handle table (open 4382, max 256 handles, first handle 3), open-mode bits
@@ -33,7 +33,7 @@ public final class GuestFs {
     public static final int MODE_CREATE = 4;      // num_129
     public static final int MODE_APPEND = 8;      // num_130
 
-    public static final int STORAGE_LIMIT = 134217728;   // 128 MiB, engine.js num_136 quota check
+    public static final int STORAGE_LIMIT = 134217728;   // 128 MiB, num_136 quota check
     public static final int FILE_LIMIT = 67108864;       // 64 MiB per file
     public static final int IO_LIMIT = 33554432;         // 32 MiB per read/write call
     public static final int MAX_HANDLES = 256;
@@ -42,7 +42,7 @@ public final class GuestFs {
     static final int FIRST_HANDLE = 3;
     static final int FIRST_FIND = 65536;
 
-    /** Host hook that supplies package file bytes by basename (KaiMRE setPackageFiles). */
+    /** Host hook that supplies package file bytes by basename (MRE runtime setPackageFiles). */
     public interface PackageSource {
         byte[] fetch(String name);
     }
@@ -231,7 +231,7 @@ public final class GuestFs {
         return sb.toString();
     }
 
-    /** normalizeGuestPath (engine.js 4290): returns null for invalid paths and any ".." segment. */
+    /** normalizeGuestPath: returns null for invalid paths and any ".." segment. */
     public String normalize(String path) {
         if (path == null) return null;
         String s = path.replace('/', '\\').trim();
@@ -621,7 +621,7 @@ public final class GuestFs {
     }
 
     /**
-     * open (engine.js 4382). Returns the handle, or -1. Writable opens create the file when
+     * open. Returns the handle, or -1. Writable opens create the file when
      * MODE_CREATE or MODE_APPEND is set; MODE_CREATE truncates an existing file to zero.
      */
     public int open(String path, int mode) {
@@ -679,7 +679,7 @@ public final class GuestFs {
     }
 
     /**
-     * read (4454): an invalid handle yields an empty array, exactly as engine.js does
+     * read (4454): an invalid handle yields an empty array, exactly as does
      * (vm_file_read then reports success with 0 bytes). Null only for a bad length.
      */
     public byte[] read(int h, int n) {

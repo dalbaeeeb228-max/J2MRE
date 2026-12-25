@@ -1,7 +1,7 @@
 package vxp;
 
 /**
- * Glyph tables copied by script from engine.js: CYRILLIC_GLYPHS (lines 43-77), obj_84 (2069-2143).
+ * Glyph tables copied by script from : CYRILLIC_GLYPHS (lines 43-77), obj_84 (2069-2143).
  * list_85 (line 2140) is the fallback glyph. Each glyph: 7 rows of 5 bits, bit 4 = left column.
  * Generated; do not edit by hand.
  */

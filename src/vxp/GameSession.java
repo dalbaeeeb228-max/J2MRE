@@ -3,7 +3,7 @@ package vxp;
 /**
  * One running VXP game: the whole core (memory, heap, file system, CPU, API table, event loop) behind
  * a small interface that the MIDlet canvas uses. No UI code here, so the same object runs on the PC tests.
- * Key values follow KaiMRE: keyboard event 2 = press, 1 = release; codes are the MIDP game actions
+ * Key values follow MRE runtime: keyboard event 2 = press, 1 = release; codes are the MIDP game actions
  * (UP -1, DOWN -2, LEFT -3, RIGHT -4, FIRE -5) and the soft keys (-6, -7) as the phone reports them.
  */
 public final class GameSession {
@@ -21,18 +21,18 @@ public final class GameSession {
         /** Stage 9 sizes (heap 16 MiB, arena 8 MiB, stack 1 MiB): about 26.6 MB of guest memory in total. */
         public static Config full() { return new Config(16 * 1024 * 1024, 8 * 1024 * 1024, 1024 * 1024); }
         /**
-         * Default for devices: heap 256 KiB, arena 2 MiB, stack 128 KiB. Measured on game.vxp: the arena peak is
+         * Default for devices: heap 256 KiB, arena 2 MiB, stack 128 KiB. Measured on a sample game file: the arena peak is
          * 1.2 MiB, the heap peak is 7 KiB, and the frames match the full profile. About 4 MB in total.
          */
         public static Config standard() { return new Config(256 * 1024, 2 * 1024 * 1024, 128 * 1024); }
         /**
          * Default for 2–4 MB keypad and smartphones (stage 10.6): heap 128 KiB, arena 1.5 MiB, stack 128 KiB.
-         * Measured on game.vxp: arena peak 1.2 MiB, heap peak 7 KiB. With the 300 KiB host frame, about 2.2 MB.
+         * Measured on a sample game file: arena peak 1.2 MiB, heap peak 7 KiB. With the 300 KiB host frame, about 2.2 MB.
          */
         public static Config phone() { return new Config(2048 * 1024, 2048 * 1024, 128 * 1024); }
     }
 
-    /** Top of the guest stack, KaiMRE value (HostLoop.STACK_TOP); the stack region ends just above it. */
+    /** Top of the guest stack, MRE runtime value (HostLoop.STACK_TOP); the stack region ends just above it. */
     static final int STACK_REGION_END = 0x04100000;
 
     private final String name;
@@ -158,13 +158,13 @@ public final class GameSession {
             int[] meta = RawImage.codeMetadata(img.code);
             mem = new RawMem();
             img.mapInto(mem, true, meta[1]);
-            mem.map(KaiMreApi.API_BASE, 0x10000, false);
+            mem.map(MreApi.API_BASE, 0x10000, false);
             mem.map(GuestHeap.DEFAULT_BASE, cfg.heapBytes, false);
             mem.map(STACK_REGION_END - cfg.stackBytes, cfg.stackBytes, false);
             GuestHeap heap = new GuestHeap(mem, GuestHeap.DEFAULT_BASE, cfg.heapBytes, GuestHeap.DEFAULT_ALIGNMENT);
-            StrSet known = new StrSet(KaiMreNames.ALL);
-            java.util.Vector imps = KaiMreOffsets.imports(img.code);
-            int slot = KaiMreOffsets.resolverSlotOffset(img.code, imps);
+            StrSet known = new StrSet(MreNames.ALL);
+            java.util.Vector imps = MreOffsets.imports(img.code);
+            int slot = MreOffsets.resolverSlotOffset(img.code, imps);
             host = new HostLoop(mem, heap, restoredFs(cfg, nowMs), width, height, known, slot, cfg.arenaBytes);
             host.api.setNowMs(nowMs);
             host.api.installResources(img.resources);
@@ -203,7 +203,7 @@ public final class GameSession {
     /** "restored", "" (no snapshot given), or the reason a given snapshot was rejected. */
     public String fsRestoreNote() { return fsRestoreNote; }
 
-    /** ELF32 ARM path (stage 11): load, link, bootElf (engine.js 6668). Resource section .vm_res is not installed yet. */
+    /** ELF32 ARM path (stage 11): load, link, bootElf. Resource section .vm_res is not installed yet. */
     private void bootElf(byte[] file, Config cfg, long nowMs) {
         ElfImage img = ElfImage.parse(file);
         int w = 240, h = 320;
@@ -212,18 +212,18 @@ public final class GameSession {
             w = screen[0];
             h = screen[1];
         } catch (RuntimeException e) {
-            // keep 240x320 when the file has no size tag (KaiMRE default)
+            // keep 240x320 when the file has no size tag (MRE runtime default)
         }
         width = w;
         height = h;
         mem = new RawMem();
         ElfLoader.Loaded l = ElfLoader.load(img, mem);
-        if (!mem.mapped(KaiMreApi.API_BASE, 0x10000)) mem.map(KaiMreApi.API_BASE, 0x10000, false);
+        if (!mem.mapped(MreApi.API_BASE, 0x10000)) mem.map(MreApi.API_BASE, 0x10000, false);
         if (!mem.mapped(GuestHeap.DEFAULT_BASE, cfg.heapBytes)) mem.map(GuestHeap.DEFAULT_BASE, cfg.heapBytes, false);
         if (!mem.mapped(STACK_REGION_END - cfg.stackBytes, cfg.stackBytes)) mem.map(STACK_REGION_END - cfg.stackBytes, cfg.stackBytes, false);
         if (!mem.mapped(0x30000000, 0x10000)) mem.map(0x30000000, 0x10000, false);   // HostLoop writes its resolver word here
         GuestHeap heap = new GuestHeap(mem, GuestHeap.DEFAULT_BASE, cfg.heapBytes, GuestHeap.DEFAULT_ALIGNMENT);
-        StrSet known = new StrSet(KaiMreNames.ALL);
+        StrSet known = new StrSet(MreNames.ALL);
         host = new HostLoop(mem, heap, restoredFs(cfg, nowMs), width, height, known, 0, cfg.arenaBytes);
         host.api.setNowMs(nowMs);
         host.api.executableName = name;

@@ -1,14 +1,14 @@
 package vxp;
 
 /**
- * GIF decoder, a line-by-line port of engine.js fn_105 (GIF87a/GIF89a, first image only) with its
+ * GIF decoder, a line-by-line port of fn_105 (GIF87a/GIF89a, first image only) with its
  * helpers fn_106 (LZW), fn_107 (palette), fn_108 (sub-block join), fn_109 (skip extension), fn_112/fn_89
  * (palette entry to RGB565).
  *
  * Output (source-confirmed): pixels are RGB565 (fn_112 applied to every palette entry); the
  * alpha mask is 0 for the GCE transparent index and for pixels the image data does not cover,
  * 255 otherwise; the mask is dropped (null) when it contains no 0. transparentColor565 is always -1.
- * Decoding fails (null) on any malformed block, exactly where engine.js returns null.
+ * Decoding fails (null) on any malformed block, exactly where returns null.
  */
 public final class GifDecoder {
     public static final class Result {

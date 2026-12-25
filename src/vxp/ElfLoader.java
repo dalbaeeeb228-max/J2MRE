@@ -1,8 +1,8 @@
 package vxp;
 
 /**
- * ELF32 ARM segment loader (CLDC 1.1 subset). Port of KaiMRE ct.load / correctedLoadOffset / armccRwpiImageSize
- * (engine.js 4987-5130). Relocations and import resolvers are not part of this class yet.
+ * ELF32 ARM segment loader (CLDC 1.1 subset). Port of MRE runtime ct.load / correctedLoadOffset / armccRwpiImageSize
+ *. Relocations and import resolvers are not part of this class yet.
  */
 public final class ElfLoader {
     static final int PAGE = 4096;
@@ -21,7 +21,7 @@ public final class ElfLoader {
     static int xr(int v) { return v & -PAGE; }
     static int ht(int v) { return (v + (PAGE - 1)) & -PAGE; }
 
-    /** correctedLoadOffset (engine.js 4988): file offset of a PT_LOAD, moved to a section start when the layout says so. */
+    /** correctedLoadOffset: file offset of a PT_LOAD, moved to a section start when the layout says so. */
     static int correctedLoadOffset(ElfImage img, ElfImage.Seg seg) {
         if (seg.filesz <= 0 || img.secs.length == 0) return seg.offset;
         int cnt = 0;
@@ -61,7 +61,7 @@ public final class ElfLoader {
         return (o == seg.filesz && n.offset != seg.offset) ? n.offset : seg.offset;
     }
 
-    /** armccRwpiImageSize (engine.js 4961): size of an ARM RWPI image, or 0. */
+    /** armccRwpiImageSize: size of an ARM RWPI image, or 0. */
     static int armccRwpiImageSize(ElfImage img) {
         ElfImage.Sec e = null, t = null;
         for (int i = 0; i < img.secs.length; i++) {
@@ -98,7 +98,7 @@ public final class ElfLoader {
         return a;
     }
 
-    /** ct.load (engine.js 5010): maps the PT_LOAD segments, copies their file bytes, returns the guest entry. */
+    /** ct.load: maps the PT_LOAD segments, copies their file bytes, returns the guest entry. */
     public static Loaded load(ElfImage img, RawMem mem) {
         int cnt = 0;
         for (int i = 0; i < img.segs.length; i++) if (img.segs[i].type == ElfImage.PT_LOAD && img.segs[i].memsz > 0) cnt++;
@@ -155,7 +155,7 @@ public final class ElfLoader {
         return new Loaded(entry, bias, imageStart == Integer.MAX_VALUE ? 0 : imageStart, imageEnd, staticBase, staticImage);
     }
 
-    /** readSymbols (engine.js 5041): symbols of a SYMTAB/DYNSYM section. */
+    /** readSymbols: symbols of a SYMTAB/DYNSYM section. */
     static ElfImage.Sym[] readSymbols(ElfImage img, int sec) {
         ElfImage.Sec r = img.secs[sec];
         if (r.entsize <= 0 || r.link < 0 || r.link >= img.secs.length) return new ElfImage.Sym[0];
@@ -174,7 +174,7 @@ public final class ElfLoader {
         return out;
     }
 
-    /** definedSymbolAddress (engine.js 5096): loaded address of a defined symbol, or null. */
+    /** definedSymbolAddress: loaded address of a defined symbol, or null. */
     public static Integer definedSymbolAddress(ElfImage img, String name, Loaded l) {
         for (int i = 0; i < img.secs.length; i++) {
             ElfImage.Sec s = img.secs[i];
@@ -188,7 +188,7 @@ public final class ElfLoader {
     }
 
     /**
-     * Port of KaiMRE installElfVmResources (engine.js 4109-4135). The .vm_res section is a table of
+     * Port of MRE runtime installElfVmResources. The .vm_res section is a table of
      * records: printable NUL-terminated name, u32 absolute file offset, u32 size. Offsets are rebased
      * to the start of the section (the blob passed in is the section and everything after it).
      */

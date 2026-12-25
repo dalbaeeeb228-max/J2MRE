@@ -1,7 +1,7 @@
 package vxp;
 
 /**
- * Port of KaiMRE class Cls_800 (engine.js ~2144-2238): font state, scale,
+ * Port of MRE runtime class Cls_800: font state, scale,
  * metrics, 5x7 glyph rasterization and drawing with clip (drawTextSurface).
  * Pixels are RGB565 ints. Alpha per glyph pixel is 0 or 255 (source).
  */

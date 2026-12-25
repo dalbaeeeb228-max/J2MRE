@@ -3,11 +3,11 @@ package vxp;
 import java.util.Vector;
 
 /**
- * Host lifecycle, ported from KaiMRE engine.js (CLDC 1.1 port):
- *   callGuest  -> engine.js 'callGuest' (~ line 1000-1060)
- *   bootRaw    -> engine.js 9018..9110 (crt bootstrap, bootstrapSemihostingExitAsReturn, begin, legacy fallback)
- *   begin/pumpOnce/deliverCreatePaint/dispatchOne -> engine.js 8654..8800
- *   present/present565 -> engine.js 9118..9130 (pumpFor on every frame)
+ * Host lifecycle, ported from MRE runtime (CLDC 1.1 port):
+ *   callGuest  -> 'callGuest' (~ line 1000-1060)
+ *   bootRaw    -> (crt bootstrap, bootstrapSemihostingExitAsReturn, begin, legacy fallback)
+ *   begin/pumpOnce/deliverCreatePaint/dispatchOne -> 
+ *   present/present565 -> (pumpFor on every frame)
  * Unsupported: smCallback (vm_reg_sm_callback). Keyboard and timer dispatch are implemented.
  */
 public final class HostLoop {
@@ -15,8 +15,8 @@ public final class HostLoop {
     public static final int STATIC_BASE = 0x30000100;
     public static final int STACK_TOP = 0x040FFF00;
     public static final int HALT = 0x0100FFFC;
-    public static final int MSG_PAINT = 1;   // engine.js num_212
-    public static final int MSG_CREATE = 4;  // engine.js num_213
+    public static final int MSG_PAINT = 1;   // num_212
+    public static final int MSG_CREATE = 4;  // num_213
 
     /** Boot result. CLDC 1.1 has no enum type, so these are plain constants. */
     public static final class Boot {
@@ -28,7 +28,7 @@ public final class HostLoop {
         public static final Boot LEGACY_STARTED = new Boot("LEGACY_STARTED");
     }
 
-    /** Test hook (not in KaiMRE): code that runs before each dispatch. CLDC 1.1 has no Runnable. */
+    /** Test hook (not in MRE runtime): code that runs before each dispatch. CLDC 1.1 has no Runnable. */
     public interface Hook { void run(); }
 
     public static final class Event {
@@ -39,7 +39,7 @@ public final class HostLoop {
 
     public final RawMem mem;
     public final Cpu cpu;
-    public final KaiMreApi api;
+    public final MreApi api;
     public final GuestHeap heap;
     public final GuestFs fs;
     public final Vector trace = new Vector();
@@ -50,7 +50,7 @@ public final class HostLoop {
     public int nCreateDelivered, nCreateStarted, nCreateReturned;
     public int nPaintDelivered, nPaintStarted, nPaintReturned;
     public int nQueueEmpty;
-    /** keyboard input queue: polled before the system event queue (engine.js pollEvent: inputEvents first) */
+    /** keyboard input queue: polled before the system event queue */
     private final Vector inputs = new Vector();
     public void postKey(int eventType, int keyCode) { inputs.addElement(new int[] { eventType, keyCode }); }
     /** Pen event types passed to the guest pen callback (MRE VM_PEN_EVENT_*: TAP, RELEASE, MOVE). */
@@ -98,15 +98,15 @@ public final class HostLoop {
     private final Vector events = new Vector();
     private final int resolver;
 
-    public boolean exitRequested;       // engine.js RuntimeState.exitRequested
+    public boolean exitRequested;       // RuntimeState.exitRequested
     public String exitReason = "";
-    private boolean halted;             // engine.js cpu.halted
-    private boolean bootstrapExitAsReturn; // engine.js bootstrapSemihostingExitAsReturn
-    private boolean createDelivered;    // engine.js EventLoop.createDelivered
+    private boolean halted;             // cpu.halted
+    private boolean bootstrapExitAsReturn; // bootstrapSemihostingExitAsReturn
+    private boolean createDelivered;    // EventLoop.createDelivered
     public int eventsDispatched;
-    /** KaiMRE callGuest default (engine.js 6475/6600: 2e7); a larger value enables the adaptive extension below. */
+    /** MRE runtime callGuest default; a larger value enables the adaptive extension below. */
     public int maxInsPerCallback = 20000000;
-    /** Test hook (not in KaiMRE): runs before each dispatch, used to delete timers between events. */
+    /** Test hook (not in MRE runtime): runs before each dispatch, used to delete timers between events. */
     public Hook beforeDispatch;
     public long instructionBudgetHits;
 
@@ -119,7 +119,7 @@ public final class HostLoop {
         this.heap = heap;
         this.fs = fs;
         this.cpu = new Cpu(mem);
-        this.api = new KaiMreApi(mem, heap, fs, screenW, screenH, known, arenaBytes);
+        this.api = new MreApi(mem, heap, fs, screenW, screenH, known, arenaBytes);
         this.resolver = api.resolverAddress();
         mem.w32(STATIC_BASE + resolverSlot, resolver);
     }
@@ -128,20 +128,20 @@ public final class HostLoop {
     public boolean hasEntryCallback() { return api.sysCallback != 0; }
     public int timerCount() { return api.timers.size(); }
 
-    /** enqueueDueTimers (engine.js 5192): due enabled timers push a timer event; nextFire advances past now. */
+    /** enqueueDueTimers: due enabled timers push a timer event; nextFire advances past now. */
     public void enqueueDueTimers() {
         if (api.timers.isEmpty()) return;
         long now = api.nowMs();
-        KaiMreApi.Timer[] all = api.timers.values();
+        MreApi.Timer[] all = api.timers.values();
         for (int i = 0; i < all.length; i++) {
-            KaiMreApi.Timer t = all[i];
+            MreApi.Timer t = all[i];
             if (!t.enabled || now < t.nextFireMs) continue;
             do { t.nextFireMs += t.intervalMs; } while (t.nextFireMs <= now);
             events.addElement(new Event(t.id, t.callback, true));
         }
     }
 
-    /** KaiMRE callGuest: runs guest code at addr until it returns to HALT; restores pc/lr/thumb/halted on return. */
+    /** MRE runtime callGuest: runs guest code at addr until it returns to HALT; restores pc/lr/thumb/halted on return. */
     public int callGuest(int addr, int[] args) {
         if (addr == 0) throw new IllegalStateException("Guest function address is null");
         int savedPc = cpu.r[15], savedLr = cpu.r[14];
@@ -155,7 +155,7 @@ public final class HostLoop {
                 .append(" args=").append(intsText(args)).append(" entry r0=").append(hex8(cpu.r[0]))
                 .append(" r1=").append(hex8(cpu.r[1])).toString());
         long startSteps = cpu.steps;
-        // Budget logic of engine.js callGuest (pretty-printed source, line ~741): an adaptive budget grows by `budget` steps up to
+        // Budget logic of callGuest (pretty-printed source, line ~741): an adaptive budget grows by `budget` steps up to
         // 4x, with an 8 s wall-clock watchdog after the first extension. Budgets below the adaptive threshold
         // stop at once, as before.
         final long budget = maxInsPerCallback;
@@ -189,7 +189,7 @@ public final class HostLoop {
                 if (name == null) throw new IllegalStateException(Str.of("call to unassigned API address 0x", Str.hex(pc)));
                 int lr = cpu.r[14];
                 api.call(name, cpu);
-                if (api.exitRequested) {          // vm_exit_app (KaiMRE requestExit)
+                if (api.exitRequested) {          // vm_exit_app (MRE runtime requestExit)
                     exitRequested = true;
                     exitReason = Str.of("vm_exit_app code=", Str.i(api.exitCode));
                 }            // throws UnsupportedApi for known-but-unported names
@@ -212,11 +212,11 @@ public final class HostLoop {
             if (cpu.semihost.exited) {
                 cpu.semihost.exited = false;
                 if (bootstrapExitAsReturn) {
-                    halted = true;              // engine.js semihosting 24/32: halted=true, r0=0
+                    halted = true;              // semihosting 24/32: halted=true, r0=0
                     cpu.r[0] = 0;
                     if (TRACE) addCapped(trace, new StringBuffer().append("semihost EXIT as halt-return at pc=").append(hex8(pc)).toString());
                 } else {
-                    exitRequested = true;       // engine.js: onExit / exitRequested=true
+                    exitRequested = true;       // : onExit / exitRequested=true
                     exitReason = Str.of("semihost exit ", Str.i(cpu.semihost.exitCode));
                     cpu.r[0] = 0;
                 }
@@ -256,9 +256,9 @@ public final class HostLoop {
     }
 
     /**
-     * KaiMRE bootRaw, crt path: run the crt entry at CODE_BASE with bootstrapExitAsReturn.
-     * Boot succeeds when not exitRequested and an entry callback exists (engine.js 9068).
-     * Without it KaiMRE retries a legacy launch (engine.js 9057..9087); this returns BOOTSTRAP_NO_CALLBACK and the caller decides.
+     * MRE runtime bootRaw, crt path: run the crt entry at CODE_BASE with bootstrapExitAsReturn.
+     * Boot succeeds when not exitRequested and an entry callback exists.
+     * Without it MRE runtime retries a legacy launch; this returns BOOTSTRAP_NO_CALLBACK and the caller decides.
      */
     public Boot bootCrt() {
         prepareStack(true);
@@ -273,19 +273,19 @@ public final class HostLoop {
         return Boot.BOOTSTRAP_BOOTED;
     }
 
-    /** KaiMRE ELF stack top (engine.js $t, 68157184) — differs from the RAW STACK_TOP on purpose. */
+    /** MRE runtime ELF stack top — differs from the RAW STACK_TOP on purpose. */
     static final int ELF_STACK_TOP = 0x04100000;
 
     /**
-     * KaiMRE bootElf (engine.js 6668) after load and link. gccStyle = KaiMRE v: entry is called with
+     * MRE runtime bootElf after load and link. gccStyle = MRE runtime v: entry is called with
      * (resolver, initArray, initCount); otherwise entry runs with bootstrapExitAsReturn and the vm_main
-     * address is run afterwards when no callback was registered (KaiMRE loop.start(vm_main)).
+     * address is run afterwards when no callback was registered (MRE runtime loop.start(vm_main)).
      */
     public Boot bootElf(int entry, int vmMain, int staticBase, boolean gccStyle, int initArray, int initCount, boolean hasImports) {
         int sp = ELF_STACK_TOP;
         cpu.r[13] = sp;
         cpu.r[14] = HALT;
-        if (staticBase != -1) {                                    // $t (engine.js 6457) and bootElf static-base words
+        if (staticBase != -1) {                                    // $t and bootElf static-base words
             cpu.r[9] = staticBase;
             int a = sp - 8;
             mem.w32(a, 0);
@@ -314,7 +314,7 @@ public final class HostLoop {
         return hasEntryCallback() ? Boot.BOOTSTRAP_BOOTED : Boot.BOOTSTRAP_NO_CALLBACK;
     }
 
-    /** KaiMRE bootRaw, after booted: loop.start(entry,false) is a no-op, then begin() (engine.js 9104). */
+    /** MRE runtime bootRaw, after booted: loop.start(entry,false) is a no-op, then begin(). */
     public boolean begin() {
         if (exitRequested) return false;
         if (hasEntryCallback()) {
@@ -325,16 +325,16 @@ public final class HostLoop {
             return true;
         }
         warnings.addElement("vm_main returned without vm_reg_sysevt_callback(); no CREATE/PAINT callback can be delivered");
-        return timerCount() != 0;   // engine.js begin(): returns false only when there are no timers either
+        return timerCount() != 0;   // begin(): returns false only when there are no timers either
     }
 
-    /** Legacy start: callGuest(vmMain) with normal semihost exit semantics (engine.js 9092..9100). */
+    /** Legacy start: callGuest(vmMain) with normal semihost exit semantics. */
     public void legacyStart(int vmMainAddr) {
         prepareStack(false);
         callGuest(vmMainAddr, new int[0]);
     }
 
-    /** engine.js deliverCreatePaint (8742): once, CREATE then PAINT via dispatchOne. */
+    /** deliverCreatePaint (8742): once, CREATE then PAINT via dispatchOne. */
     private void deliverCreatePaint() {
         if (createDelivered || !hasEntryCallback()) return;
         createDelivered = true;
@@ -343,7 +343,7 @@ public final class HostLoop {
         dispatchOne(new Event(MSG_PAINT, 0));
     }
 
-    /** engine.js pumpOnce (8779): direct CREATE/PAINT first, then up to max queued events. Returns queued events dispatched. */
+    /** pumpOnce (8779): direct CREATE/PAINT first, then up to max queued events. Returns queued events dispatched. */
     public int pumpOnce(int max) {
         if (exitRequested || halted) return 0;
         enqueueDueTimers();
@@ -368,7 +368,7 @@ public final class HostLoop {
         return n;
     }
 
-    /** engine.js pumpFor without timers: loop until pumpOnce returns 0. present() calls this per frame (9122). */
+    /** pumpFor without timers: loop until pumpOnce returns 0. present() calls this per frame (9122). */
     public int pumpUntilIdle() {
         int total = 0;
         while (!exitRequested && !halted) {
@@ -379,7 +379,7 @@ public final class HostLoop {
         return total;
     }
 
-    /** engine.js dispatchOne, kind "keyboard" (8697): callGuest(keyboardCallback, [eventType, keyCode]). */
+    /** dispatchOne, kind "keyboard" (8697): callGuest(keyboardCallback, [eventType, keyCode]). */
     private void dispatchKey(int eventType, int keyCode) {
         if (exitRequested || halted) return;
         if (api.keyboardCallback == 0) return;
@@ -388,7 +388,7 @@ public final class HostLoop {
         eventsDispatched++;
     }
 
-    /** engine.js dispatchOne, kind "pen" (6505): callGuest(penCallback, [eventType, x, y]). No callback means the event is dropped. */
+    /** dispatchOne, kind "pen" (6505): callGuest(penCallback, [eventType, x, y]). No callback means the event is dropped. */
     private void dispatchPen(int eventType, int x, int y) {
         if (exitRequested || halted) return;
         if (api.penCallback == 0) return;
@@ -397,7 +397,7 @@ public final class HostLoop {
         eventsDispatched++;
     }
 
-    /** engine.js dispatchOne, kind "system" (8654..8685). */
+    /** dispatchOne, kind "system" (8654..8685). */
     private void dispatchOne(Event e) {
         if (exitRequested || halted) return;
         if (beforeDispatch != null) beforeDispatch.run();
