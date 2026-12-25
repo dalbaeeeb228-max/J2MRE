@@ -3,14 +3,14 @@ package vxp;
 import java.util.Vector;
 
 /**
- * Faithful port of KaiMRE engine.js helpers fn_159..fn_176 (lines 2067..2230 of the
- * e2e69036-engine.js attachment): import-stub discovery (fn_169), resolver slot vote
+ * Faithful port of MRE runtime helpers fn_159..fn_176 (lines 2067..2230 of the
+ * e2e69036-attachment): import-stub discovery (fn_169), resolver slot vote
  * (fn_167) and vm_main candidate scoring (fn_170). CLDC 1.1 port (Vector/IntMap/IntList, no boxing).
  *
  * Every constant comes from the JS source; nothing is assumed. Out-of-range byte reads
  * return 0, matching JS `undefined | 0` behaviour in fn_159.
  */
-public final class KaiMreOffsets {
+public final class MreOffsets {
     /** fn_167 default when no vote was cast (JS: var num_157 = 2060). */
     public static final int DEFAULT_RESOLVER_SLOT = 2060;
     /** Returned by vmMainOffset when no candidate exists (fn_170). */
@@ -61,7 +61,7 @@ public final class KaiMreOffsets {
         }
     }
 
-    private KaiMreOffsets() {}
+    private MreOffsets() {}
 
     /** fn_159: little-endian 32-bit read, out-of-range bytes are 0. */
     public static int rd(byte[] b, int p) {

@@ -65,8 +65,8 @@ public class ZInflateTest {
         catch (ZInflate.ZInflateException e) { threw = true; }
         check(threw, "output limit not enforced");
 
-        // Real data: every zlib stream candidate in game.vxp, cross-checked with java.util.zip.
-        byte[] f = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args.length > 0 ? args[0] : "tests/data/game.vxp"));
+        // Real data: every zlib stream candidate in a sample game file, cross-checked with java.util.zip.
+        byte[] f = java.nio.file.Files.readAllBytes(java.nio.file.Paths.get(args.length > 0 ? args[0] : "tests/data/sample.vxp"));
         int found = 0, agreed = 0;
         for (int off = 0; off + 2 < f.length; off++) {
             int cmf = f[off] & 0xff, flg = f[off + 1] & 0xff;
@@ -75,7 +75,7 @@ public class ZInflateTest {
             byte[] mine;
             try { mine = ZInflate.inflateZlib(f, off, 1 << 24, used); }
             catch (ZInflate.ZInflateException e) { continue; }
-            // reference
+            // MRE runtime
             Inflater inf = new Inflater();
             inf.setInput(f, off, f.length - off);
             byte[] ref = new byte[mine.length + 16];
@@ -85,11 +85,11 @@ public class ZInflateTest {
             found++;
             boolean same = n == mine.length && java.util.Arrays.equals(java.util.Arrays.copyOf(ref, n), mine);
             if (same) agreed++;
-            check(same, "game.vxp stream at 0x" + Integer.toHexString(off) + " differs from java.util.zip");
+            check(same, "sample game stream at 0x" + Integer.toHexString(off) + " differs from java.util.zip");
             System.out.println("stream off=0x" + Integer.toHexString(off) + " in=" + used[0] + " out=" + mine.length);
             off += used[0] - 1;
         }
-        System.out.println("game.vxp streams decoded: " + found + ", agreeing with java.util.zip: " + agreed);
+        System.out.println("sample game streams decoded: " + found + ", agreeing with java.util.zip: " + agreed);
         System.out.println("ZInflateTest checks=" + checks + " fails=" + fails);
         if (fails != 0) System.exit(1);
     }

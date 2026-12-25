@@ -1,7 +1,7 @@
 package vxp;
 
 /**
- * ELF32 ARM parser (CLDC 1.1 subset). Port of KaiMRE ct.parse (engine.js 4870-4985) with the same checks and
+ * ELF32 ARM parser (CLDC 1.1 subset). Port of MRE runtime ct.parse with the same checks and
  * limits. Parsing only: loading, relocations and import resolvers are in ElfLoader (not yet ported).
  */
 public final class ElfImage {
@@ -47,12 +47,12 @@ public final class ElfImage {
 
     static int u16(byte[] e, int p) { return (e[p] & 255) | (e[p + 1] & 255) << 8; }
 
-    /** Vr (engine.js 4863): a table of cnt entries of ent bytes at off fits in total bytes. */
+    /** Vr: a table of cnt entries of ent bytes at off fits in total bytes. */
     static boolean tableFits(int off, int ent, int cnt, int total) {
         return off >= 0 && ent > 0 && cnt >= 0 && (long) off + (long) ent * cnt <= total;
     }
 
-    /** Kr (engine.js 4867): a range of len bytes at off fits in total bytes. */
+    /** Kr: a range of len bytes at off fits in total bytes. */
     static boolean rangeFits(int off, int len, int total) {
         return off >= 0 && len >= 0 && (long) off + len <= total;
     }
@@ -70,7 +70,7 @@ public final class ElfImage {
         return e.length >= 4 && e[0] == 127 && e[1] == 'E' && e[2] == 'L' && e[3] == 'F';
     }
 
-    /** ct.parse: throws IllegalStateException with the KaiMRE reason when the file is not a loadable ARM ELF32. */
+    /** ct.parse: throws IllegalStateException with the MRE runtime reason when the file is not a loadable ARM ELF32. */
     public static ElfImage parse(byte[] e) {
         if (e.length < 52) throw new IllegalStateException("ELF file too small");
         if (e.length > MAX_EXEC_BYTES) throw new IllegalStateException("ELF exceeds safety limit");
@@ -119,7 +119,7 @@ public final class ElfImage {
                     u32(e, y + 24), u32(e, y + 28), u32(e, y + 32), u32(e, y + 36));
             if (v.size < 0) throw new IllegalStateException(Str.of("Negative ELF section size #", Str.i(m)));
             if (v.type != SHT_NOBITS && v.size > 0 && !rangeFits(v.offset, v.size, e.length)) {
-                // KaiMRE clamps an allocated section that runs past the file end, and drops the rest.
+                // MRE runtime clamps an allocated section that runs past the file end, and drops the rest.
                 if ((v.flags & SHF_ALLOC) != 0 && v.offset >= 0) v.size = Math.min(Math.max(e.length - v.offset, 0), v.size);
                 else v.size = 0;
             }
@@ -127,7 +127,7 @@ public final class ElfImage {
         }
         if (shstrndx != 0 && shstrndx < shnum) {
             Sec strtab = secs[shstrndx];
-            if (strtab.type != SHT_STRTAB) throw new IllegalStateException("ELF shstrndx does not reference a string table");
+            if (strtab.type != SHT_STRTAB) throw new IllegalStateException("ELF shstrndx does not MRE runtime a string table");
             for (int m = 0; m < shnum; m++) {
                 Sec v = secs[m];
                 v.name = (v.nameOffset < 0 || v.nameOffset >= strtab.size) ? ""

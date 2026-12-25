@@ -1,8 +1,8 @@
 package vxp;
 
-/** Names of every vm_ function KaiMRE registers (generated from test/data/kaimre_vm_names.txt; 248 entries). */
-public final class KaiMreNames {
-    private KaiMreNames() { }
+/** Names of every vm_ function the runtime registers (248 entries). */
+public final class MreNames {
+    private MreNames() { }
     public static final String[] ALL = {
         "__vxp_resolver",
         "vm_",

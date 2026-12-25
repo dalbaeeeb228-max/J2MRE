@@ -5,13 +5,13 @@ import java.util.Vector;
 
 /**
  * RAW ARM MRE image parser and loader, CLDC 1.1 version.
- * Format taken from KaiMRE e2e69036-engine.js:
+ * Format taken from MRE runtime e2e69036-:
  *   fn_164 (5638-5660): up to 8 zlib streams back to back, zero bytes skipped between them.
  *   fn_165 (5667-5680): stream 0 = code (at least 256 bytes), stream 1 = initialData (optional),
  *                       resources = bytes after the last decoded stream.
  *   bootRaw (9028-9044): code at 0x10000000; RW region at 0x30000000, initialData at 0x30000100,
  *                       word [0x30000100] = 0x30000100; resources at 0x50000000.
- * Deliberate difference: KaiMRE's inflate helper (fn_65) returns null on a corrupt stream, so a
+ * Deliberate difference: MRE runtime inflate helper (fn_65) returns null on a corrupt stream, so a
  * corrupt later stream silently becomes resource bytes. Here a corrupt stream is an explicit error.
  */
 public final class RawImage {
@@ -51,7 +51,7 @@ public final class RawImage {
         return r;
     }
 
-    /** zlib header check as in KaiMRE fn_60 plus "no preset dictionary" (fn_65). */
+    /** zlib header check as in MRE runtime fn_60 plus "no preset dictionary" (fn_65). */
     static boolean zlibHeader(byte[] f, int p) {
         if (p < 0 || p + 2 > f.length) return false;
         int cmf = f[p] & 0xFF, flg = f[p + 1] & 0xFF;
@@ -90,8 +90,8 @@ public final class RawImage {
     }
 
     /**
-     * LZMA-alone image (engine.js Nr): code stream at offset 0, optional initial-data stream next, the rest of the
-     * file is resources. The code must pass the RAW ARM signature check (engine.js Ut).
+     * LZMA-alone image: code stream at offset 0, optional initial-data stream next, the rest of the
+     * file is resources. The code must pass the RAW ARM signature check.
      */
     static RawImage parseLzma(byte[] f) {
         Lzma.Result a = Lzma.alone(f, 0, MAX_STREAM_OUT);
@@ -123,7 +123,7 @@ public final class RawImage {
         return new RawImage(code, init, res, kept);
     }
 
-    /** engine.js Ut: RAW ARM signature in the first two words, or a known string marker. */
+    /** Ut: RAW ARM signature in the first two words, or a known string marker. */
     static boolean looksRawArm(byte[] i) {
         if (i.length < 256) return false;
         int e = u32(i, 0), t = u32(i, 4);
@@ -160,7 +160,7 @@ public final class RawImage {
         }
     }
 
-    /** One resource table record (KaiMRE fn_156): name, offset from the resource blob start, size. */
+    /** One resource table record (MRE runtime fn_156): name, offset from the resource blob start, size. */
     public static final class Resource {
         public final String name;
         public final int offset, size;
@@ -173,7 +173,7 @@ public final class RawImage {
     }
 
     /**
-     * Port of KaiMRE fn_156 (engine.js 5556-5585). Records: printable name (1-254 chars) + NUL,
+     * Port of MRE runtime fn_156. Records: printable name (1-254 chars) + NUL,
      * u32 offset, u32 size. Parsing stops at the first invalid record or when the cursor reaches the
      * lowest data offset seen so far. A repeated name keeps its first occurrence.
      */
@@ -207,8 +207,8 @@ public final class RawImage {
     }
 
     /**
-     * Port of KaiMRE fn_168 (engine.js 5795-5835): dataSize and bssSize from the code header.
-     * Any out-of-range read yields zeros; KaiMRE treats failure here as "no hint", not as a format error.
+     * Port of MRE runtime fn_168: dataSize and bssSize from the code header.
+     * Any out-of-range read yields zeros; MRE runtime treats failure here as "no hint", not as a format error.
      */
     public static int[] codeMetadata(byte[] code) {
         try {
@@ -232,19 +232,19 @@ public final class RawImage {
         }
     }
 
-    /** KaiMRE fn_160: ARM rotated 8-bit immediate from bits 0-11 of an instruction word. */
+    /** MRE runtime fn_160: ARM rotated 8-bit immediate from bits 0-11 of an instruction word. */
     static int rotatedImmediate(int w) {
         int imm = w & 255, rot = ((w >>> 8) & 15) * 2;
         return rot == 0 ? imm : (imm >>> rot) | (imm << (32 - rot));
     }
 
     /**
-     * Maps the image into guest memory as bootRaw does (engine.js 9018-9044).
+     * Maps the image into guest memory as bootRaw does.
      * crtMode = true  (bootRaw flag arg_3202): code segment is code+initData+4096 and initData is copied
-     *                  after the code at CODE_BASE+code.length. This is the first attempt in KaiMRE.
+     *                  after the code at CODE_BASE+code.length. This is the first attempt in MRE runtime.
      * crtMode = false (legacy relaunch): code segment only, no copy.
      * In both modes initData goes to STATIC_BASE, the RW region gets dataSize from codeMetadata.
-     * bssSize argument is the caller's extra BSS request (KaiMRE uses max(bssHint,16384)).
+     * bssSize argument is the caller's extra BSS request (MRE runtime uses max(bssHint,16384)).
      */
     public void mapInto(RawMem m, boolean crtMode, int bssSize) {
         int[] meta = codeMetadata(code);
@@ -256,7 +256,7 @@ public final class RawImage {
         int rwSize = roundUp(RW_HEADER + Math.max(initData.length, meta[0]) + Math.max(bssSize, 16384) + 16384, PAGE);
         m.map(DATA_BASE, rwSize, false);
         for (int i = 0; i < initData.length; i++) m.w8(STATIC_BASE + i, initData[i] & 0xFF);
-        m.w32(STATIC_BASE, STATIC_BASE);                           // self pointer, engine.js 9044
+        m.w32(STATIC_BASE, STATIC_BASE);                           // self pointer, 
         if (resources.length > 0) {
             byte[] padded = new byte[roundUp(resources.length, PAGE)];
             System.arraycopy(resources, 0, padded, 0, resources.length);

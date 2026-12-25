@@ -3,24 +3,24 @@ package vxp;
 import java.util.Vector;
 
 /**
- * MRE API table and handlers, following engine.js (CLDC 1.1 port):
+ * MRE API table and handlers, following (CLDC 1.1 port):
  *   - addresses: API_BASE + 4*index in registration order (api(), line 5078); the table is
  *     exhausted at 16842748 (= HALT 0x0100FFFC), so at most 16383 names.
  *   - "__vxp_resolver" (line 6781): r0 = C string name (readCString, 256); returns the
  *     address of the name in r0; an empty or unreadable name returns 0 (resolveAddressOrStub).
- *   - a name KaiMRE registers and this port does NOT implement: throws UnsupportedApi.
+ *   - a name MRE runtime registers and this port does NOT implement: throws UnsupportedApi.
  *     Calling it returns nothing, so the run stops and reports the name.
- *   - a name KaiMRE does not know: compatibilityHandler (line 5101) sets r0 = 0. Reported as COMPAT.
- *   - explicit no-op handlers in KaiMRE (r0 = 0): audio/volume list (lines 8519-8547).
+ *   - a name MRE runtime does not know: compatibilityHandler (line 5101) sets r0 = 0. Reported as COMPAT.
+ *   - explicit no-op handlers in MRE runtime (r0 = 0): audio/volume list (lines 8519-8547).
  *     Reported as NOOP so that they are not confused with real behaviour.
  * Time: CLDC 1.1 has no calendar or time zone classes, so vm_get_time uses UTC plus tzMinutes (default 0).
  */
-public final class KaiMreApi {
+public final class MreApi {
     public static final int API_BASE = 0x01000000;
     public static final int API_SLOTS = 16383;
     public static final int HALT = 0x0100FFFC;
 
-    /** Thrown when a KaiMRE API is used that this port does not implement. */
+    /** Thrown when a MRE runtime API is used that this port does not implement. */
     public static final class UnsupportedApi extends IllegalStateException {
         public final String name;
         public UnsupportedApi(String name, String message) { super(message); this.name = name; }
@@ -42,7 +42,7 @@ public final class KaiMreApi {
     /** resource address -> {byte length, canvas handle} for images decoded from the resource blob. */
     private final IntMap resourceImageCache = new IntMap();
 
-    /** Timers (engine.js registerTimer 5147, deleteTimer 5163; limit num_214 = 1024 at line 6775). */
+    /** Timers. */
     public static final class Timer {
         public final int id, intervalMs, callback;
         public boolean enabled = true;
@@ -59,7 +59,7 @@ public final class KaiMreApi {
     public void setNowMs(long t) { fixedNowMs = t; hasFixedNow = true; }
     public long nowMs() { return hasFixedNow ? fixedNowMs : System.currentTimeMillis(); }
     public static final int TIMER_LIMIT = 1024;
-    /** Minutes east of UTC used by vm_get_time (KaiMRE uses the local zone; CLDC cannot read it). */
+    /** Minutes east of UTC used by vm_get_time (MRE runtime uses the local zone; CLDC cannot read it). */
     public int tzMinutes = 0;
 
     private final GuestHeap heap;
@@ -70,19 +70,19 @@ public final class KaiMreApi {
     private final IntMap nameAt = new IntMap();
 
     public int sysCallback, keyboardCallback, penCallback;
-    /** State of the guest rand()/srand() pair (KaiMRE cRandState). */
+    /** State of the guest rand()/srand() pair (MRE runtime cRandState). */
     private int cRandState = 1;
     public final StrIntMap calls = new StrIntMap();
     public final StrMap kind = new StrMap();
     public int compatCalls;
 
-    /** @param known every vm_ name KaiMRE mentions (test/data/kaimre_vm_names.txt). */
-    public KaiMreApi(RawMem mem, GuestHeap heap, GuestFs fs, int screenW, int screenH, StrSet known) {
+    /** @param known every vm_ name the runtime mentions. */
+    public MreApi(RawMem mem, GuestHeap heap, GuestFs fs, int screenW, int screenH, StrSet known) {
         this(mem, heap, fs, screenW, screenH, known, Gfx.ARENA_SIZE);
     }
 
     /** @param arenaBytes graphics arena size; the memory profile of the session chooses it. */
-    public KaiMreApi(RawMem mem, GuestHeap heap, GuestFs fs, int screenW, int screenH, StrSet known, int arenaBytes) {
+    public MreApi(RawMem mem, GuestHeap heap, GuestFs fs, int screenW, int screenH, StrSet known, int arenaBytes) {
         this.mem = mem;
         this.gfx = new Gfx(mem, screenW, screenH, arenaBytes);
         this.heap = heap;
@@ -104,13 +104,13 @@ public final class KaiMreApi {
     }
 
     public int resolverAddress() { return addressOf("__vxp_resolver"); }
-    /** KaiMRE apis.get(name) !== undefined: the name is a registered MRE API (ELF linker, engine.js 5113). */
+    /** MRE runtime apis.get(name) !== undefined: the name is a registered MRE API (ELF linker, ). */
     public boolean isRegistered(String name) { return known.contains(name) || addr.containsKey(name); }
 
-    /** KaiMRE hasApiCapacity (engine.js 3981). */
+    /** MRE runtime hasApiCapacity. */
     public boolean hasApiCapacity() { return addr.size() < API_SLOTS; }
 
-    /** KaiMRE resolveAddressOrStub (engine.js 3988): address of a registered name, or a stub slot when capacity allows, else 0. */
+    /** MRE runtime resolveAddressOrStub: address of a registered name, or a stub slot when capacity allows, else 0. */
     public int resolveAddressOrStub(String name) {
         if (name == null || name.length() == 0) return 0;
         if (isRegistered(name)) return addressOf(name);
@@ -196,7 +196,7 @@ public final class KaiMreApi {
         return n;
     }
 
-    /** systemAscii (engine.js 2024..2040): KaiMRE default string, copied once into the guest heap, then cached. */
+    /** systemAscii: MRE runtime default string, copied once into the guest heap, then cached. */
     private final StrIntMap systemStrings = new StrIntMap();
     int systemAscii(String key, String dflt) {
         if (systemStrings.containsKey(key)) return systemStrings.get(key);
@@ -218,11 +218,11 @@ public final class KaiMreApi {
         return id;
     }
 
-    /** KaiMRE fn_2496 / cpu.arg: r0..r3, then [sp + 4*(i-4)]. */
-    /** Colour argument for 0..65535 values (RGB565), as engine.js te(). */
+    /** MRE runtime fn_2496 / cpu.arg: r0..r3, then [sp + 4*(i-4)]. */
+    /** Colour argument for 0..65535 values (RGB565), as te(). */
     static int colour16(int v) { return v & 0xFFFF; }
 
-    /** engine.js m(s, f): 1..65535 is RGB565; 0 or negative takes an RGB888 value from the second argument. */
+    /** m(s, f): 1..65535 is RGB565; 0 or negative takes an RGB888 value from the second argument. */
     static int colourOrRgb(int v, int rgb) {
         if (v != 0 && v >= 0 && v <= 65535) return v & 0xFFFF;
         if (v > 65535) return v & 0xFFFF;
@@ -232,7 +232,7 @@ public final class KaiMreApi {
     private int ucs2Scratch;
     static final int UCS2_SCRATCH_BYTES = 8192;
 
-    /** engine.js narrowToUcs2Compat: reads up to 4096 bytes to NUL, decodes (GuestText), writes UCS-2 to a scratch block. */
+    /** narrowToUcs2Compat: reads up to 4096 bytes to NUL, decodes (GuestText), writes UCS-2 to a scratch block. */
     int ucs2String(int src) {
         if (src == 0 || !mem.mapped(src, 1)) return 0;
         if (ucs2Scratch == 0) { ucs2Scratch = heap.malloc(UCS2_SCRATCH_BYTES); if (ucs2Scratch == 0) return 0; }
@@ -253,12 +253,12 @@ public final class KaiMreApi {
     }
 
     int argOf(Cpu cpu, int i) { return i < 4 ? cpu.r[i] : mem.r32(cpu.r[13] + (i - 4) * 4); }
-    /** KaiMRE fn_217: -1 stays -1; 0..65535 gives the value; anything else gives -1. */
+    /** MRE runtime fn_217: -1 stays -1; 0..65535 gives the value; anything else gives -1. */
     static int fn217(int v) { return (v == -1) ? -1 : (v >= 0 && v <= 65535) ? v : -1; }
 
     /** Stage 6.2 file-call journal: name, caller (lr), arguments, path text, result. */
     public final Vector fileTrace = new Vector();
-    /** rawExecutableName (engine.js 8845/8852): the host supplies the VXP file name; default "app.vxp". */
+    /** rawExecutableName: the host supplies the VXP file name; default "app.vxp". */
     public String executableName = "app.vxp";
 
     public void call(String name, Cpu cpu) {
@@ -279,7 +279,7 @@ public final class KaiMreApi {
     }
 
 
-    /* ---- text API (engine.js 7374-7470, Cls_800 via Gfx.font) ---- */
+    /* ---- text API ---- */
     static String trimCtl(String s) {                    // fn_219
         int n = s.length();
         while (n > 0 && s.charAt(n - 1) < 32) n--;
@@ -302,9 +302,9 @@ public final class KaiMreApi {
         return v & 0xFFFF;
     }
 
-    /** Host audio events, as KaiMRE posts them to its host (engine.js vm_midi_* / vm_audio_*). Not sound output. */
+    /** Host audio events, as MRE runtime posts them to its host. Not sound output. */
     public final Vector audioLog = new Vector();
-    /** KaiMRE readBytes with try/catch: null when the range is not mapped or empty (engine.js vm_midi_play_by_bytes). */
+    /** MRE runtime readBytes with try/catch: null when the range is not mapped or empty. */
     byte[] readBytesOrNull(int p, int n) {
         if (n <= 0) return null;
         try {
@@ -318,10 +318,10 @@ public final class KaiMreApi {
     public AudioSink sink;
     /** Requests the backend refused (for example MIDI not supported on the phone). Reported, never hidden. */
     public int audioRefused;
-    /** vm_exit_app (engine.js requestExit 3966): set by the guest; HostLoop ends the run. */
+    /** vm_exit_app: set by the guest; HostLoop ends the run. */
     public boolean exitRequested;
     public int exitCode;
-    /** vm_get_malloc_stat output block (28 bytes, allocated once like KaiMRE's S). */
+    /** vm_get_malloc_stat output block (28 bytes, allocated once like MRE runtime S). */
     private int mallocStatBlock;
     /** Last key-tone state set by the game (vm_set_key_tone_state / vm_get_key_tone_state). */
     private int keyToneState;
@@ -442,16 +442,16 @@ public final class KaiMreApi {
             cpu.r[0] = gfx.drawTextLayer(t, x, y, s, Integer.MAX_VALUE, color);
             return true;
         }
-        if (name.equals("vm_graphic_fill_roundrect")) {          // engine.js 7154: colour = a6 != 0 ? fn_221(a6) : currentColor
+        if (name.equals("vm_graphic_fill_roundrect")) {          // : colour = a6 != 0 ? fn_221(a6) : currentColor
             int a6 = argOf(cpu, 6);
             int col = a6 != 0 ? fn221(a6) : gfx.currentColor;
             cpu.r[0] = gfx.fillRoundRect(argOf(cpu, 0), argOf(cpu, 1), argOf(cpu, 2), argOf(cpu, 3), argOf(cpu, 4), argOf(cpu, 5), col);
             return true;
         }
-        if (name.equals("vm_get_tick_count")) { cpu.r[0] = (int) (System.currentTimeMillis() & 0x7FFFFFFFL); return true; }   // engine.js: (Date.now() & 0x7fffffff)
-        if (name.equals("vm_get_sys_scene")) { cpu.r[0] = 0; return true; }   // engine.js: sets r0 = 0 only
-        if (name.equals("vm_app_log")) { cpu.r[0] = 0; return true; }   // engine.js: sets r0 = 0, no other effect
-        if (name.equals("vm_get_time")) {                        // engine.js vm_get_time: 6 int32 fields, returns 0 or -1
+        if (name.equals("vm_get_tick_count")) { cpu.r[0] = (int) (System.currentTimeMillis() & 0x7FFFFFFFL); return true; }   // : (Date.now() & 0x7fffffff)
+        if (name.equals("vm_get_sys_scene")) { cpu.r[0] = 0; return true; }   // : sets r0 = 0 only
+        if (name.equals("vm_app_log")) { cpu.r[0] = 0; return true; }   // : sets r0 = 0, no other effect
+        if (name.equals("vm_get_time")) {                        // vm_get_time: 6 int32 fields, returns 0 or -1
             int p = argOf(cpu, 0);
             if (p == 0 || !mem.mapped(p, 28)) { cpu.r[0] = -1; return true; }
             int[] c = civil(System.currentTimeMillis(), tzMinutes);
@@ -464,14 +464,14 @@ public final class KaiMreApi {
             cpu.r[0] = 0;
             return true;
         }
-        if (name.equals("vm_gb2312_to_ucs2")) {                  // engine.js 4231 gbToUcs2Compat
+        if (name.equals("vm_gb2312_to_ucs2")) {                  // gbToUcs2Compat
             kind.put(name, "SRC");
             cpu.r[0] = gb2312ToUcs2(argOf(cpu, 0), argOf(cpu, 1), argOf(cpu, 2));
             return true;
         }
         if (name.equals("vm_graphic_get_img_property") || name.equals("vm_graphic_get_image_property")
                 || name.equals("vm_graphic_get_img_property_ex") || name.equals("vm_dd_get_img_property")
-                || name.equals("vm_graph_get_img_property")) {   // engine.js 5438: 24-byte property block per handle
+                || name.equals("vm_graph_get_img_property")) {   // : 24-byte property block per handle
             kind.put(name, "SRC");
             cpu.r[0] = imgProperty(argOf(cpu, 0));
             return true;
@@ -509,7 +509,7 @@ public final class KaiMreApi {
             kind.put(name, "SRC");
             cpu.r[0] = gfx.turn(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4)); return true;
         }
-        // UNVERIFIED signatures (MRE SDK public names; no KaiMRE body and no archive body to confirm):
+        // UNVERIFIED signatures (MRE SDK public names; no MRE runtime body to confirm):
         if (name.equals("vm_graphic_setpixel")) {              // (handle, x, y, color)
             kind.put(name, "SRC");
             cpu.r[0] = gfx.setPixel(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3)); return true;
@@ -530,7 +530,7 @@ public final class KaiMreApi {
             kind.put(name, "SRC");
             cpu.r[0] = gfx.releaseCanvas(argOf(cpu,0)); return true;
         }
-        // Stage 12.10 batch. Signatures marked UNVERIFIED: public MRE SDK names, no body in KaiMRE or mre.zip.
+        // Stage 12.10 batch. Signatures marked UNVERIFIED: public MRE SDK names, no body in the MRE runtime.
         if (name.equals("vm_graphic_fillrect")) {               // (handle, x, y, w, h, color)
             kind.put(name, "SRC");
             cpu.r[0] = gfx.fillRect(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4), argOf(cpu,5)); return true;
@@ -556,7 +556,7 @@ public final class KaiMreApi {
             kind.put(name, "SRC");
             cpu.r[0] = gfx.flushLayers(gfx.layerList(argOf(cpu,0), argOf(cpu,1))); return true;
         }
-        if (name.equals("vm_graphic_get_bits_per_pixel")) {     // mre.zip returns 16 for every call
+        if (name.equals("vm_graphic_get_bits_per_pixel")) {     // the MRE runtime returns 16 for every call
             kind.put(name, "SRC");
             cpu.r[0] = 16; return true;
         }
@@ -566,7 +566,7 @@ public final class KaiMreApi {
         if (name.equals("vm_start_app") || name.equals("vm_start_app_with_para") || name.equals("vm_asyn_http_req")) {
             cpu.r[0] = -1; return true;                          // not supported: reported as an error, not a fake success
         }
-        // colour argument (engine.js te/m): 0..65535 used as RGB565; a pointer above 65535 is NOT ported (jr tail unread)
+        // colour argument: 0..65535 used as RGB565; a pointer above 65535 is NOT ported (jr tail unread)
         if (name.equals("vm_dd_clean") || name.equals("vm_graph_clean")) {   // (handle, colour)
             kind.put(name, "SRC"); cpu.r[0] = gfx.cleanSurface(argOf(cpu,0), colour16(argOf(cpu,1))); return true;
         }
@@ -582,26 +582,26 @@ public final class KaiMreApi {
                     colourOrRgb(argOf(cpu,5), argOf(cpu,6)), colourOrRgb(argOf(cpu,7), argOf(cpu,8)), argOf(cpu,9));
             return true;
         }
-        if (name.equals("vm_graphic_flatten_layer") || name.equals("vm_graphic_flatten_layer_ex")) {   // same as flush_layer (engine.js 5527)
+        if (name.equals("vm_graphic_flatten_layer") || name.equals("vm_graphic_flatten_layer_ex")) {   // same as flush_layer
             kind.put(name, "SRC"); cpu.r[0] = gfx.flushLayers(gfx.layerList(argOf(cpu,0), argOf(cpu,1))); return true;
         }
-        if (name.equals("vm_dd_get_frame_number")) {           // engine.js 2631
+        if (name.equals("vm_dd_get_frame_number")) {           // 
             kind.put(name, "SRC"); cpu.r[0] = gfx.canvasFrameCount(argOf(cpu,0)); return true;
         }
-        if (name.equals("vm_res_delete")) {                    // engine.js 4330: resource blob or heap block; -1 otherwise
+        if (name.equals("vm_res_delete")) {                    // : resource blob or heap block; -1 otherwise
             kind.put(name, "SRC"); int addr = argOf(cpu,0);
             boolean inRes = addr >= RawImage.RES_BASE && addr < RawImage.RES_BASE + resourceBlobSize;
             cpu.r[0] = (inRes || heap.free(addr)) ? 0 : -1; return true;
         }
-        if (name.equals("vm_graphic_roundrect_ex")) {          // (handle, x, y, w, h, radius), current colour (engine.js 3537)
+        if (name.equals("vm_graphic_roundrect_ex")) {          // (handle, x, y, w, h, radius), current colour
             kind.put(name, "SRC");
             cpu.r[0] = gfx.drawRoundRect(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4), argOf(cpu,5), gfx.currentColor); return true;
         }
-        if (name.equals("vm_graphic_fill_roundrect_ex")) {     // (handle, x, y, w, h, radius), current colour (engine.js 3588)
+        if (name.equals("vm_graphic_fill_roundrect_ex")) {     // (handle, x, y, w, h, radius), current colour
             kind.put(name, "SRC");
             cpu.r[0] = gfx.fillRoundRect(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4), argOf(cpu,5), gfx.currentColor); return true;
         }
-        if (name.equals("vm_dd_load_image")) {                 // same reader as vm_graphic_load_image (engine.js fn_2499)
+        if (name.equals("vm_dd_load_image")) {                 // same reader as vm_graphic_load_image
             kind.put(name, "SRC"); loadImageAt(argOf(cpu,0), argOf(cpu,1), cpu); return true;
         }
         if (name.equals("vm_graphic_draw_image_from_memory") || name.equals("vm_graphic_draw_image")) {   // (dst, x, y, ptr, len)
@@ -612,23 +612,23 @@ public final class KaiMreApi {
             for (int i = 0; i < len; i++) img[i] = (byte) mem.r8(ptr + i);
             cpu.r[0] = gfx.drawImageFromMemory(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), img); return true;
         }
-        if (name.equals("vm_pmng_state")) {                    // engine.js 7624: 1 for the app handle (1) or 15, else 0
+        if (name.equals("vm_pmng_state")) {                    // : 1 for the app handle (1) or 15, else 0
             kind.put(name, "SRC"); int hd = argOf(cpu,0); cpu.r[0] = (hd == 1 || hd == 15) ? 1 : 0; return true;
         }
-        if (name.equals("vm_ucs2_string")) {                   // engine.js 5413: narrow guest string -> UCS-2 in a scratch block
+        if (name.equals("vm_ucs2_string")) {                   // : narrow guest string -> UCS-2 in a scratch block
             kind.put(name, "SRC"); cpu.r[0] = ucs2String(argOf(cpu,0)); return true;
         }
-        if (name.equals("vm_graphic_lock")) {                  // engine.js 5608: returns the screen buffer address
+        if (name.equals("vm_graphic_lock")) {                  // : returns the screen buffer address
             kind.put(name, "SRC"); gfx.ensureScreenLayer(); cpu.r[0] = gfx.screenBufferAddress(); return true;
         }
-        if (name.equals("vm_graphic_unlock")) {                // engine.js 5610: no-op, returns 0
+        if (name.equals("vm_graphic_unlock")) {                // : no-op, returns 0
             kind.put(name, "SRC"); cpu.r[0] = 0; return true;
         }
         if (name.equals("vm_graphic_rotate")) {                // (dst, dx, dy, src, _, angle): angle is the 6th argument
             kind.put(name, "SRC");
             cpu.r[0] = gfx.turn(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,5)); return true;
         }
-        if (name.equals("vm_vsprintf")) {                          // engine.js vm_vsprintf: dst, fmt, va_list -> length or -1
+        if (name.equals("vm_vsprintf")) {                          // vm_vsprintf: dst, fmt, va_list -> length or -1
             int dst = argOf(cpu, 0), fmtP = argOf(cpu, 1), va = argOf(cpu, 2);
             if (dst == 0 || fmtP == 0 || !mem.mapped(dst, 1) || !mem.mapped(fmtP, 1)) { cpu.r[0] = -1; return true; }
             String text = new Printf(mem).format(fmtP, va);
@@ -638,20 +638,20 @@ public final class KaiMreApi {
             cpu.r[0] = q; return true;
         }
         if (name.equals("vm_pmng_get_current_handle") || name.equals("vm_pmng_get_app_handle")) {
-            cpu.r[0] = 1; kind.put(name, "SRC"); return true;   // engine.js: T = 1 is the single app handle
+            cpu.r[0] = 1; kind.put(name, "SRC"); return true;   // : T = 1 is the single app handle
         }
-        if (name.equals("srand")) { cRandState = argOf(cpu, 0); cpu.r[0] = 0; return true; }   // engine.js srand 6341
-        if (name.equals("rand")) {                                        // engine.js rand 6343 (LCG, 15-bit)
+        if (name.equals("srand")) { cRandState = argOf(cpu, 0); cpu.r[0] = 0; return true; }   // srand 6341
+        if (name.equals("rand")) {                                        // rand 6343 (LCG, 15-bit)
             cRandState = (int) (((1103515245L * (cRandState & 0xFFFFFFFFL)) + 12345L) & 0xFFFFFFFFL);
             cpu.r[0] = (cRandState >>> 16) & 32767; return true;
         }
-        if (name.equals("vm_wstrlen")) {                         // engine.js 8437: up to 4096 chars, 0 on fault
+        if (name.equals("vm_wstrlen")) {                         // : up to 4096 chars, 0 on fault
             int p = argOf(cpu, 0), n = 0;
             if (p == 0) { cpu.r[0] = 0; return true; }
             try { while (n < 4096 && mem.r16(p + n * 2) != 0) n++; } catch (RuntimeException ex) { n = 0; }
             cpu.r[0] = n; return true;
         }
-        if (name.equals("vm_wstrcpy")) {                         // engine.js 7882
+        if (name.equals("vm_wstrcpy")) {                         // 
             int dst = argOf(cpu, 0), src = argOf(cpu, 1);
             if (dst != 0 && src != 0) {
                 int sp = src, dp = dst;
@@ -663,7 +663,7 @@ public final class KaiMreApi {
             }
             cpu.r[0] = dst; return true;
         }
-        if (name.equals("vm_wstrncpy")) {                        // engine.js 7895
+        if (name.equals("vm_wstrncpy")) {                        // 
             int dst = argOf(cpu, 0), src = argOf(cpu, 1);
             int lim = Math.min(Math.max(argOf(cpu, 2), 0), 4096);
             if (dst != 0 && src != 0) {
@@ -678,7 +678,7 @@ public final class KaiMreApi {
             }
             cpu.r[0] = dst; return true;
         }
-        if (name.equals("vm_wstrcmp")) {                         // engine.js 7940: byte offsets, step 2, limit 8192
+        if (name.equals("vm_wstrcmp")) {                         // : byte offsets, step 2, limit 8192
             int a = argOf(cpu, 0), b = argOf(cpu, 1), res = 0;
             if (a != 0 && b != 0) {
                 for (int off = 0; off < 8192 && mem.mapped(a + off, 2) && mem.mapped(b + off, 2); off += 2) {
@@ -689,7 +689,7 @@ public final class KaiMreApi {
             }
             cpu.r[0] = res; return true;
         }
-        if (name.equals("vm_wstrcat")) {                         // engine.js vm_wstrcat (UCS-2)
+        if (name.equals("vm_wstrcat")) {                         // vm_wstrcat (UCS-2)
             int dst = argOf(cpu, 0), a1 = argOf(cpu, 1), a2 = argOf(cpu, 2);
             boolean ptrForm = a1 >= 4096 && mem.mapped(a1, 2);
             int src = ptrForm ? a1 : a2;
@@ -871,7 +871,7 @@ public final class KaiMreApi {
         if (name.equals("vm_load_resource") || name.equals("vm_res_load")) { kind.put(name, "SRC"); cpu.r[0] = loadNamedResource(r0, cpu.r[1]); return; }
         if (name.equals("vm_get_resource_offset")) { kind.put(name, "SRC"); cpu.r[0] = resourceFind(readStringAuto(r0, 256)); return; }
         if (name.equals("vm_send_sms")) {
-            // SMS billing (local, no network): KaiMRE returns -1 for every send (engine.js vm_send_sms).
+            // SMS billing (local, no network): MRE runtime returns -1 for every send.
             // The request is logged and refused; nothing is sent and no purchase or entitlement is granted.
             kind.put(name, "SRC");
             smsRequests++;
@@ -881,7 +881,7 @@ public final class KaiMreApi {
         }
         if (name.equals("vm_graphic_load_image_cf")) {
             // MRE SDK vmgraph.h: vm_graphic_load_image_cf(cf, img_data, img_len). The colour format is ignored:
-            // decoded images are always RGB565, as for vm_graphic_load_image. KaiMRE does not register this name.
+            // decoded images are always RGB565, as for vm_graphic_load_image. MRE runtime does not register this name.
             kind.put(name, "SRC");
             loadImageAt(cpu.r[1], cpu.r[2], cpu);
             return;
@@ -910,7 +910,7 @@ public final class KaiMreApi {
             cpu.r[0] = gfx.blt(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4), argOf(cpu,5), argOf(cpu,6), argOf(cpu,7));
             return;
         }
-        if (name.equals("vm_get_vm_tag")) { kind.put(name, "SRC"); cpu.r[0] = 0; return; }   // engine.js 7806
+        if (name.equals("vm_get_vm_tag")) { kind.put(name, "SRC"); cpu.r[0] = 0; return; }   // 
         if (name.equals("vm_get_exec_filename")) {
             kind.put(name, "SRC");
             String ex = executableName;
@@ -926,7 +926,7 @@ public final class KaiMreApi {
             cpu.r[0] = (int) fs.freeSpace(root);
             return;
         }
-        // ---- APIs ported from KaiMRE (registration lines noted in docs/STAGE10_5.md) ----
+        // ---- APIs ported from MRE runtime (registration lines noted in docs/STAGE10_5.md) ----
         if (name.equals("vm_exit_app")) { kind.put(name, "SRC"); exitRequested = true; exitCode = r0; cpu.r[0] = 0; return; }
         if (name.equals("vm_initialize_screen_buffer") || name.equals("vm_dd_initialize_clip_rect")) {
             kind.put(name, "SRC"); cpu.r[0] = gfx.ensureScreenLayer() != Gfx.NONE ? 0 : -1; return;
@@ -999,7 +999,7 @@ public final class KaiMreApi {
             cpu.r[0] = gfx.drawRect(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4), c5 != 0 ? teColor(c5) : gfx.currentColor);
             return;
         }
-        // Colour-format (_cf) variants, ported from engine.js. The cf flag is ignored, as in KaiMRE.
+        // Colour-format (_cf) variants, ported from The cf flag is ignored, as in MRE runtime.
         if (name.equals("vm_graphic_create_canvas_cf")) {         // (cf, w, h): canvas without transparency
             kind.put(name, "SRC"); cpu.r[0] = gfx.createCanvas(argOf(cpu,1), argOf(cpu,2), -1); return;
         }
@@ -1008,7 +1008,7 @@ public final class KaiMreApi {
             int x = argOf(cpu,1), y = argOf(cpu,2), w = argOf(cpu,3), h = argOf(cpu,4);
             int tp = argOf(cpu,5), buf = argOf(cpu,7), size = argOf(cpu,8);
             int trans = -1;
-            if (tp != 0 && mem.mapped(tp, 4)) {                   // RGB bytes at tp+1..tp+3, as in engine.js
+            if (tp != 0 && mem.mapped(tp, 4)) {                   // RGB bytes at tp+1..tp+3, as in 
                 trans = ((mem.r8(tp + 1) >> 3) << 11) | ((mem.r8(tp + 2) >> 2) << 5) | (mem.r8(tp + 3) >> 3);
             }
             boolean extOk = buf != 0 && w > 0 && h > 0 && size >= w * h * 2 && mem.mapped(buf, size);
@@ -1049,21 +1049,21 @@ public final class KaiMreApi {
         if (name.equals("vm_resource_get_data") || name.equals("vm_resource_get_data_from_file")) { kind.put(name, "SRC"); cpu.r[0] = resourceGetData(cpu); return; }
         if (name.equals("vm_sim_get_active_sim_card") || name.equals("vm_set_active_sim_card")) { kind.put(name, "SRC"); cpu.r[0] = 0; return; }
         if (name.equals("vm_is_support_pen_touch")) { kind.put(name, "SRC"); cpu.r[0] = 1; return; }
-        if (name.equals("vm_appmgr_get_installed_list")) {          // engine.js 5963: empty list
+        if (name.equals("vm_appmgr_get_installed_list")) {          // : empty list
             kind.put(name, "SRC");
             int f = argOf(cpu, 2);
             if (f != 0 && mem.mapped(f, 4)) mem.w32(f, 0);
             cpu.r[0] = 0;
             return;
         }
-        if (name.equals("vm_appmgr_get_install_info")) {            // engine.js 5967: zeroed 64-byte record
+        if (name.equals("vm_appmgr_get_install_info")) {            // : zeroed 64-byte record
             kind.put(name, "SRC");
             int f = argOf(cpu, 1);
             if (f != 0 && mem.mapped(f, 64)) for (int b = 0; b < 64; b++) mem.w8(f + b, 0);
             cpu.r[0] = 0;
             return;
         }
-        if (name.equals("vm_get_resource_offset_from_file")) {      // engine.js 5866
+        if (name.equals("vm_get_resource_offset_from_file")) {      // 
             kind.put(name, "SRC");
             int a0 = argOf(cpu, 0), a1 = argOf(cpu, 1);
             // The file name may be UCS2 with a drive, or 8-bit (e.g. "Gold Miner.vxp"); pick the argument that looks like a file.
@@ -1088,7 +1088,7 @@ public final class KaiMreApi {
             cpu.r[0] = off;
             return;
         }
-        if (name.equals("vm_query_operator_code")) {                // engine.js: fixed code "00101"
+        if (name.equals("vm_query_operator_code")) {                // : fixed code "00101"
             kind.put(name, "SRC");
             int f = argOf(cpu, 0);
             String code = "00101";
@@ -1101,26 +1101,26 @@ public final class KaiMreApi {
             }
             return;
         }
-        if (name.equals("vm_graphic_getcolor")) { kind.put(name, "SRC"); cpu.r[0] = gfx.currentColor; return; }  // engine.js 5609
+        if (name.equals("vm_graphic_getcolor")) { kind.put(name, "SRC"); cpu.r[0] = gfx.currentColor; return; }  // 
         if (name.equals("vm_graphic_is_r2l_state")) { kind.put(name, "SRC"); cpu.r[0] = 0; return; }             // left-to-right text only
-        if (name.equals("vm_global_get_max_alloc_size")) {          // engine.js 5698
+        if (name.equals("vm_global_get_max_alloc_size")) {          // 
             kind.put(name, "SRC"); cpu.r[0] = (int) Math.min(heap.largestFreeBlock(), 2147483647L); return;
         }
-        if (name.equals("vm_get_mre_total_mem_size")) {             // engine.js 5701
+        if (name.equals("vm_get_mre_total_mem_size")) {             // 
             kind.put(name, "SRC"); cpu.r[0] = (int) Math.min(heap.capacity(), 2147483647L); return;
         }
-        if (name.equals("vm_res_init")) {                           // engine.js 5846
+        if (name.equals("vm_res_init")) {                           // 
             kind.put(name, "SRC"); cpu.r[0] = resourceBlobSize > 0 ? 0 : -1; return;
         }
-        if (name.equals("vm_open_wap_url")) { kind.put(name, "SRC"); cpu.r[0] = -1; return; }   // engine.js 6206
-        if (name.equals("vm_dd_set_clip")) {                        // engine.js 5532
+        if (name.equals("vm_open_wap_url")) { kind.put(name, "SRC"); cpu.r[0] = -1; return; }   // 
+        if (name.equals("vm_dd_set_clip")) {                        // 
             kind.put(name, "SRC");
             int x = argOf(cpu,0), y = argOf(cpu,1), w = argOf(cpu,2), h = argOf(cpu,3);
             cpu.r[0] = gfx.setClip(x, y, x + w - 1, y + h - 1);
             return;
         }
-        if (name.equals("vm_dd_reset_clip")) { kind.put(name, "SRC"); cpu.r[0] = gfx.resetClip(); return; }   // engine.js 5538
-        if (name.equals("vm_dd_active_layer")) { kind.put(name, "SRC"); cpu.r[0] = gfx.activeLayer(argOf(cpu,0)); return; }  // engine.js 5540
+        if (name.equals("vm_dd_reset_clip")) { kind.put(name, "SRC"); cpu.r[0] = gfx.resetClip(); return; }   // 
+        if (name.equals("vm_dd_active_layer")) { kind.put(name, "SRC"); cpu.r[0] = gfx.activeLayer(argOf(cpu,0)); return; }  // 
         // Volume: the game sets a value and reads it back. Nothing is played through a volume level.
         if (name.equals("vm_set_volume")) { kind.put(name, "SRC"); volumeLevel = argOf(cpu, 0); cpu.r[0] = 0; return; }
         if (name.equals("vm_get_volume")) { kind.put(name, "SRC"); cpu.r[0] = volumeLevel; return; }
@@ -1137,7 +1137,7 @@ public final class KaiMreApi {
         if (known.contains(name)) {
             kind.put(name, "UNIMPLEMENTED");
             throw new UnsupportedApi(name, new StringBuffer().append("unimplemented API ").append(name)
-                    .append(" (KaiMRE registers it; not ported) at r0=0x").append(Str.hex(r0))
+                    .append(" (MRE runtime registers it; not ported) at r0=0x").append(Str.hex(r0))
                     .append(" r1=0x").append(Str.hex(cpu.r[1]))
                     .append(" r2=0x").append(Str.hex(cpu.r[2]))
                     .append(" lr=0x").append(Str.hex(cpu.r[14])).toString());
@@ -1147,15 +1147,15 @@ public final class KaiMreApi {
         cpu.r[0] = 0;
     }
 
-    /** fn_88 (engine.js 2236): clamp 0..255. */
-    /** te (engine.js 6440): 16-bit colour, or a pointer to a colour struct (jr). */
+    /** fn_88: clamp 0..255. */
+    /** te: 16-bit colour, or a pointer to a colour struct (jr). */
     int teColor(int v) {
         if (v >= 0 && v <= 65535) return v & 0xFFFF;
         if (v >= 1048576 && mem.mapped(v, 2)) return colorArg(v) & 0xFFFF;
         return v & 0xFFFF;
     }
 
-    /** charsetConvertCompat (engine.js 4271): 0 on success, -1 when a pointer is unmapped. */
+    /** charsetConvertCompat: 0 on success, -1 when a pointer is unmapped. */
     int charsetConvert(Cpu cpu) {
         int t = cpu.r[0], r = cpu.r[1], n = cpu.r[2], a = cpu.r[3];
         if (!mem.mapped(n, 1) || !mem.mapped(a, 1)) return -1;
@@ -1188,14 +1188,14 @@ public final class KaiMreApi {
         return 0;
     }
 
-    /** ge (engine.js 5859): UCS-2 path that starts with a drive letter C: or E: (either case). */
+    /** ge: UCS-2 path that starts with a drive letter C: or E: (either case). */
     boolean isDrivePath(int p) {
         if (p == 0 || !mem.mapped(p, 6)) return false;
         String f = ucs2(p, 260);
         return f.length() >= 2 && f.charAt(1) == ':' && (f.charAt(0) == 'C' || f.charAt(0) == 'E' || f.charAt(0) == 'c' || f.charAt(0) == 'e');
     }
 
-    /** clamp(x, 0, 1<<20) as Nt in engine.js. */
+    /** clamp(x, 0, 1<<20) as Nt in */
     static int clampLimit(int v) { return v < 0 ? 0 : v > (1 << 20) ? (1 << 20) : v; }
 
     /** Reverse of GbTable: UCS-2 unit -> GB2312 pair (lead << 8 | trail). Built once, on first use. */
@@ -1219,7 +1219,7 @@ public final class KaiMreApi {
     /**
      * vm_ucs2_to_gb2312 (MRE SDK): UCS-2 string at r2 -> GB2312 bytes at r0, limit r1, NUL-terminated.
      * ASCII stays one byte; characters with a GB2312 code (Cyrillic, Greek, Chinese) become two bytes;
-     * anything else becomes '?'. KaiMRE's compatibility path (ucs2ToAscii) turned every value above 255 into '?'.
+     * anything else becomes '?'. MRE runtime compatibility path (ucs2ToAscii) turned every value above 255 into '?'.
      */
     int ucs2ToGb2312(Cpu cpu) {
         int dst = cpu.r[0];
@@ -1248,7 +1248,7 @@ public final class KaiMreApi {
         return out;
     }
 
-    /** ucs2ToAsciiCompat (engine.js 4245): UCS-2 to 8-bit, values above 255 become '?'. KaiMRE uses it for vm_ucs2_to_gb2312 too. */
+    /** ucs2ToAsciiCompat: UCS-2 to 8-bit, values above 255 become '?'. MRE runtime uses it for vm_ucs2_to_gb2312 too. */
     int ucs2ToAscii(Cpu cpu) {
         int t = cpu.r[0];
         int rLim = clampLimit(cpu.r[1]);
@@ -1268,7 +1268,7 @@ public final class KaiMreApi {
         return u;
     }
 
-    /** resourceGetData (engine.js 4333): copies size bytes of the resource blob (mapped at 0x50000000). Returns size or -1. */
+    /** resourceGetData: copies size bytes of the resource blob (mapped at 0x50000000). Returns size or -1. */
     int resourceGetData(Cpu cpu) {
         int t = cpu.r[0], r = cpu.r[1], n = cpu.r[2];
         boolean inRange = r >= 0 && n >= 0 && r + n <= resourceBlobSize;
@@ -1284,11 +1284,11 @@ public final class KaiMreApi {
 
     static int fn88(int v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
 
-    /** fn_89 (engine.js 2242): RGB888 -> RGB565 (round to nearest on each channel). */
+    /** fn_89: RGB888 -> RGB565 (round to nearest on each channel). */
     static int fn89(int r, int g, int b) { return Gfx.rgb565(r, g, b); }
 
     /**
-     * fn_222 (engine.js 8605): colour argument. A pointer to an RGBA struct when mapped and the
+     * fn_222: colour argument. A pointer to an RGBA struct when mapped and the
      * alpha-word is set, otherwise the low 16 bits of the value itself.
      */
     int colorArg(int p) {
@@ -1301,11 +1301,11 @@ public final class KaiMreApi {
         return v16;
     }
 
-    /** Resource blob (engine.js installRawResources 5490s): named table and blob size. */
+    /** Resource blob: named table and blob size. */
     public RawImage.Resource[] namedResources = new RawImage.Resource[0];
     public int resourceBlobSize;
 
-    /** installElfVmResources (engine.js 4109): named table from .vm_res, blob = section and the rest of the file. */
+    /** installElfVmResources: named table from .vm_res, blob = section and the rest of the file. */
     public void installElfResources(byte[] blob, int sectionOffset) {
         resourceBlobSize = blob.length;
         namedResources = ElfLoader.parseVmRes(blob, sectionOffset);
@@ -1341,7 +1341,7 @@ public final class KaiMreApi {
         if (fromResource && cpu.r[0] != 0) resourceImageCache.put(r0, new int[]{len, cpu.r[0]});
     }
 
-    /** readStringAuto (engine.js 5330s): UCS-2 when the bytes look like one ASCII char followed by NUL, twice; else C string. */
+    /** readStringAuto: UCS-2 when the bytes look like one ASCII char followed by NUL, twice; else C string. */
     String readStringAuto(int p, int max) {
         if (p == 0 || !mem.mapped(p, 1)) return "";
         boolean ucs2 = false;
@@ -1352,7 +1352,7 @@ public final class KaiMreApi {
         return ucs2 ? ucs2(p, max) : cstring(p, max);
     }
 
-    /** loadNamedResource (engine.js 5499): returns blob address or 0; writes the size to sizePtr. */
+    /** loadNamedResource: returns blob address or 0; writes the size to sizePtr. */
     int loadNamedResource(int namePtr, int sizePtr) {
         if (sizePtr != 0 && !mem.mapped(sizePtr, 4)) return 0;
         String name = readStringAuto(namePtr, 256);
@@ -1366,26 +1366,26 @@ public final class KaiMreApi {
         return 0;
     }
 
-    /** resourceFind (engine.js 5530): offset of the named resource, or -1. */
+    /** resourceFind: offset of the named resource, or -1. */
     int resourceFind(String name) {
         for (int i = 0; i < namedResources.length; i++) if (namedResources[i].name.equals(name)) return namedResources[i].offset;
         return -1;
     }
 
-    /** fn_2533 (engine.js 8230): writes a 32-bit value at ptr when mapped. */
+    /** fn_2533: writes a 32-bit value at ptr when mapped. */
     boolean fn2533(int ptr, int value) {
         if (ptr == 0 || !mem.mapped(ptr, 4)) return false;
         mem.w32(ptr, value);
         return true;
     }
 
-    /** fn_2534 (engine.js 8236): writes size to the out pointer; -1 when size is missing (negative), above 32 bits, or the pointer is bad. */
+    /** fn_2534: writes size to the out pointer; -1 when size is missing (negative), above 32 bits, or the pointer is bad. */
     int fn2534(long size, int ptr) {
         if (size < 0 || size > 4294967295L) return -1;
         return fn2533(ptr, (int) size) ? 0 : -1;
     }
 
-    /** writeUcs2 (engine.js 1970): UCS-2 string plus terminator; false when the target is not mapped. */
+    /** writeUcs2: UCS-2 string plus terminator; false when the target is not mapped. */
     boolean writeUcs2(int dst, String str) {
         if (dst == 0 || !mem.mapped(dst, (str.length() + 1) * 2)) return false;
         int a = dst;
@@ -1394,7 +1394,7 @@ public final class KaiMreApi {
         return true;
     }
 
-    /** vm_file_read (engine.js 8259): validates buffer and out pointer, returns 0 or -1. */
+    /** vm_file_read: validates buffer and out pointer, returns 0 or -1. */
     int fileRead(Cpu cpu) {
         int h = cpu.r[0], buf = cpu.r[1], len = cpu.r[2], out = cpu.r[3];
         boolean ok = len >= 0 && len <= GuestFs.IO_LIMIT
@@ -1407,7 +1407,7 @@ public final class KaiMreApi {
         return 0;
     }
 
-    /** vm_file_write (engine.js 8288): returns 0 or -1 and writes the byte count to out. */
+    /** vm_file_write: returns 0 or -1 and writes the byte count to out. */
     int fileWrite(Cpu cpu) {
         int h = cpu.r[0], buf = cpu.r[1], len = cpu.r[2], out = cpu.r[3];
         boolean ok = len >= 0 && len <= GuestFs.IO_LIMIT
@@ -1423,10 +1423,10 @@ public final class KaiMreApi {
         return ret >= 0 ? 0 : -1;
     }
 
-    /** Per-handle property blocks (engine.js 5440 keeps one calloc(24) block per image handle). */
+    /** Per-handle property blocks block per image handle). */
     private final IntMap imgPropBlocks = new IntMap();
 
-    /** engine.js 5438 imgProperty: writes the 24-byte block and returns its address, or 0. */
+    /** imgProperty: writes the 24-byte block and returns its address, or 0. */
     int imgProperty(int h) {
         int w = gfx.imageWidth(h), ht = gfx.imageHeight(h);
         if (w <= 0 || ht <= 0) return 0;
@@ -1452,7 +1452,7 @@ public final class KaiMreApi {
     }
 
     /**
-     * engine.js 4231 gbToUcs2Compat. r1 is the output limit in UCS-2 units, r2 the source; a limit below 2 means
+     * gbToUcs2Compat. r1 is the output limit in UCS-2 units, r2 the source; a limit below 2 means
      * "default" (4096 input bytes, 1023 output units). Input stops at the first zero byte.
      */
     int gb2312ToUcs2(int dst, int lenArg, int src) {

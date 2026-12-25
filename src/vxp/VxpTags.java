@@ -1,7 +1,7 @@
 package vxp;
 
 /**
- * VXP tag trailer, a port of engine.js fn_48 (parse), fn_49 (u32 tag), fn_51 (screen size). CLDC 1.1 port.
+ * VXP tag trailer, a port of fn_48 (parse), fn_49 (u32 tag), fn_51 (screen size). CLDC 1.1 port.
  *
  * Layout (from fn_48, lines 127-147):
  *   the last 12 bytes of the file: u32 LE offset of the record list at (fileLen-12);
@@ -9,7 +9,7 @@ package vxp;
  *   at most 64 records; errors: "too-small", "truncated@0x..", "oversize id=..", "no-terminator".
  * A tag whose payload is not exactly 4 bytes reads as 0 (fn_49).
  * Screen size (fn_51, lines 156-165): RESOLUTION_REQ (id 16) = width<<16 | height; 0, or a
- * width/height of 0 or above 2048, falls back to 240x320 (engine.js num_45/num_46).
+ * width/height of 0 or above 2048, falls back to 240x320.
  */
 public final class VxpTags {
     public static final int ID_MEM_REQ = 15;

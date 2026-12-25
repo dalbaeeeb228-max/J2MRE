@@ -1,41 +1,30 @@
-# J2MRE: MRE / VXP emulator for J2ME
+# J2MRE
 
-J2MRE runs MediaTek MRE (VXP) games on Java ME (CLDC 1.1 / MIDP 2.0) phones and emulators.
-This repository contains only the Java source code of the emulator.
+J2MRE is an emulator for MediaTek MRE (VXP) applications that runs on Java ME
+(CLDC 1.1 / MIDP 2.0) phones and in Java ME emulators.
 
-## Layout
+## What it emulates
 
-- `src/vxp/` — the MRE runtime: VXP/RAW and ELF loaders, the ARM CPU emulator, guest memory,
-  the MRE API (`KaiMreApi`), graphics, audio (MMAPI), file system and save storage.
-- `src/mre/` — the MIDlet UI: game list (Canvas), game screen, settings, key remapping,
-  icons, splash screen, error messages and the launcher (`MreLauncher`).
-- `tools/build_support/` — helper classes used by the build (load every class, verify loading).
-- `tests/` — host-side tests and a helper for inspecting game files on a desktop JVM.
+- **Loading:** VXP packages in RAW (compressed) and ELF form, including the resource table.
+- **CPU:** an ARM / Thumb processor with guest memory mapped into a flat address space.
+- **MRE API:** the `vm_*` functions that applications call. Each function is either implemented,
+  answered with a neutral default, or reported as unsupported.
+- **Graphics:** layers, canvases, images, fonts, primitives and clipping.
+- **Audio:** MIDI, WAV, MP3 and AMR playback through MMAPI, when the phone supports them.
+- **Files and storage:** a virtual file system per application and the save store.
+- **Interface:** a game list with icons, a game screen with key mapping, scaling and a frame counter,
+  settings saved between runs, and friendly error messages.
 
-## Requirements
+## Source layout
 
-- JDK 8 or newer (for compiling the sources).
-- MIDP / CLDC API jars, for example `cldcapi11.jar`, `midpapi20.jar`, `mmapi.jar`.
-- ProGuard, optional, for obfuscation of the final JAR.
+- `src/vxp/` — the runtime: loaders, CPU, memory, the MRE API, graphics, audio, file system.
+- `src/mre/` — the MIDlet user interface: game list, game screen, settings, key mapping, icons.
+- `tools/build_support/` — helper classes for checking that the classes load.
+- `tests/` — host-side tests that run on a desktop Java virtual machine.
 
-## Build (outline)
+## Limits
 
-```sh
-javac -encoding UTF-8 -source 8 -target 8 \
-  -bootclasspath cldcapi11.jar:midpapi20.jar:mmapi.jar \
-  -d classes $(find src -name "*.java")
-```
-
-Then package the classes into `J2MRE.jar` with a MIDlet manifest, and write `J2MRE.jad`
-with the JAR size. Run the emulator in a J2ME emulator (MicroEmulator, WTK) or on a phone.
-
-## Status
-
-- Many VXP/MRE games start and draw; others stop at unimplemented APIs or memory faults.
-- Not every MRE API is implemented. Unimplemented calls are reported in the error message.
-- Not tested on real hardware for every feature. Treat the emulator as work in progress.
-
-## Notes
-
-- Game files, SDK headers and third-party assets are not part of this repository.
-- Payment and SMS billing functions are not implemented to work, and must not be used to bypass purchases.
+- Not every MRE API is implemented. Calls that are not implemented are reported with a message.
+- Some applications stop early or fail on memory access. Their status depends on the API coverage.
+- Payment and SMS billing features are not implemented and do not perform purchases.
+- The emulator has been checked in a desktop environment. Test it on your own device before relying on it.

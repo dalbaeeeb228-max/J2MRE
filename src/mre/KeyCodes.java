@@ -2,7 +2,7 @@ package mre;
 
 /**
  * Key translation for keypad phones, free of lcdui so the host tests can check it.
- * Game actions (MIDP Canvas constants) become the KaiMRE codes: UP -1, DOWN -2, LEFT -3, RIGHT -4, FIRE -5.
+ * Game actions (MIDP Canvas constants) become the MRE runtime codes: UP -1, DOWN -2, LEFT -3, RIGHT -4, FIRE -5.
  * Digits, '*' and '#' keep their phone codes (ASCII). The soft keys are -6 (left) and -7 (right) on
  * Samsung and Nokia; Motorola reports -21 and -22 for the same keys, which are mapped to -6 and -7.
  */

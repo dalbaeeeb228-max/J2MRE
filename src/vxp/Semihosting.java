@@ -3,16 +3,16 @@ package vxp;
 import java.util.Vector;
 
 /**
- * ARM semihosting SWI 0x123456 (word 0xEF123456), as dispatched by KaiMRE
- * engine.js semihosting() (lines 1177-1290) and stepArm (1279-1310). CLDC 1.1 port.
+ * ARM semihosting SWI 0x123456 (word 0xEF123456), as dispatched by MRE runtime
+ * semihosting() (lines 1177-1290) and stepArm (1279-1310). CLDC 1.1 port.
  *
  * Contract taken from the source:
- *   - KaiMRE matches the exact word -284019626 (= 0xEF123456) and calls semihosting();
+ *   - MRE runtime matches the exact word -284019626 (= 0xEF123456) and calls semihosting();
  *     execution then continues at pc+4 (r[15] already holds pc+4 in Cpu.step).
  *   - Operation number = r0, argument block pointer = r1.
  *   - Only operations listed in {@link #execute} are implemented. Any other operation
  *     throws UnsupportedSemihosting with the operation number and register state.
- *     KaiMRE answers some of those with -1 or 0; this port does not copy those answers.
+ *     MRE runtime answers some of those with -1 or 0; this port does not copy those answers.
  */
 public final class Semihosting {
     public static final int SWI_WORD = 0xEF123456;
@@ -49,7 +49,7 @@ public final class Semihosting {
         int block = cpu.r[1];
         StringBuffer detail = new StringBuffer();
         switch (op) {
-            case 0x01: { // SYS_OPEN: block = {name ptr, mode, name len}; KaiMRE accepts only ":tt" (stdin/stdout)
+            case 0x01: { // SYS_OPEN: block = {name ptr, mode, name len}; MRE runtime accepts only ":tt" (stdin/stdout)
                 int name = readSafe32(cpu.mem, block, 0);
                 int len = Math.min(Math.max(readSafe32(cpu.mem, block + 8, 0), 0), 256);
                 String s = "";

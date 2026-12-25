@@ -6,7 +6,7 @@ import java.util.jar.JarEntry;
 import java.util.jar.JarFile;
 
 /**
- * Host check of a finished JAR, independent of class names (works after obfuscation): loads and links every
+ * Host check of a finished JAR, independent of class names: loads and links every
  * .class entry, so the HotSpot verifier (-Xverify:all) sees all of them.
  * Usage: java -Xverify:all -cp LoadAll.jar:BCP LoadAll path/to/J2MRE.jar
  */

@@ -3,9 +3,9 @@ package vxp;
 import java.util.Vector;
 
 /**
- * ELF32 ARM relocations and import resolvers (CLDC 1.1 subset). Port of KaiMRE ct.applyRelocations (engine.js
+ * ELF32 ARM relocations and import resolvers (CLDC 1.1 subset). Port of MRE runtime ct.applyRelocations (
  * 5132-5215), patchArmBranch / patchThumbBranch, installImportResolvers, namedResolverSlots and the ARM helpers
- * (engine.js 5216-5336). The resolver scan is the same heuristic as KaiMRE: it looks for the ldr/add-pc pattern
+ *. The resolver scan is the same heuristic as MRE runtime: it looks for the ldr/add-pc pattern
  * in .text and for a NUL-terminated API name next to it.
  */
 public final class ElfLinker {
@@ -20,8 +20,8 @@ public final class ElfLinker {
         public int resolverSlots;
     }
 
-    /** applyRelocations (engine.js 5132). */
-    public static void applyRelocations(ElfImage img, ElfLoader.Loaded l, RawMem mem, KaiMreApi api, Result out) {
+    /** applyRelocations. */
+    public static void applyRelocations(ElfImage img, ElfLoader.Loaded l, RawMem mem, MreApi api, Result out) {
         for (int si = 0; si < img.secs.length; si++) {
             ElfImage.Sec a = img.secs[si];
             if (a.type != SHT_REL || a.entsize <= 0 || a.link < 0 || a.link >= img.secs.length) continue;
@@ -96,8 +96,8 @@ public final class ElfLinker {
         mem.w16(t + 2, 0xF800 | o);
     }
 
-    /** namedResolverSlots (engine.js 5274): slot address and value pairs for symbols that are resolver slots. */
-    static Vector namedResolverSlots(ElfImage img, ElfLoader.Loaded l, RawMem mem, KaiMreApi api, int resolver) {
+    /** namedResolverSlots: slot address and value pairs for symbols that are resolver slots. */
+    static Vector namedResolverSlots(ElfImage img, ElfLoader.Loaded l, RawMem mem, MreApi api, int resolver) {
         Vector out = new Vector();
         for (int o = 0; o < img.secs.length; o++) {
             ElfImage.Sec sec = img.secs[o];
@@ -120,8 +120,8 @@ public final class ElfLinker {
         return out;
     }
 
-    /** installImportResolvers (engine.js 5216): writes resolver slots, found by scanning .text, and returns the count. */
-    public static int installImportResolvers(ElfImage img, ElfLoader.Loaded l, RawMem mem, KaiMreApi api, int resolver, Result out) {
+    /** installImportResolvers: writes resolver slots, found by scanning .text, and returns the count. */
+    public static int installImportResolvers(ElfImage img, ElfLoader.Loaded l, RawMem mem, MreApi api, int resolver, Result out) {
         Vector slots = namedResolverSlots(img, l, mem, api, resolver);
         ElfImage.Sec text = null;
         for (int i = 0; i < img.secs.length; i++) {

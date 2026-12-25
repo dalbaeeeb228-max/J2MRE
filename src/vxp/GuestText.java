@@ -1,14 +1,14 @@
 package vxp;
 
 /**
- * Guest string decoding, as engine.js fn_150 in the default "auto" mode:
+ * Guest string decoding, as fn_150 in the default "auto" mode:
  * ASCII as is; otherwise strict UTF-8 when the bytes are valid; otherwise Windows-1251.
  * The GBK mode of the web page is not used by default and is not ported here.
  */
 public final class GuestText {
     private GuestText() { }
 
-    /** Windows-1251 code points for bytes 0x80..0xBF (engine.js CP1251_HIGH). */
+    /** Windows-1251 code points for bytes 0x80..0xBF. */
     static final int[] CP1251_HIGH = {
         0x0402, 0x0403, 0x201a, 0x0453, 0x201e, 0x2026, 0x2020, 0x2021, 0x20ac, 0x2030, 0x0409,
         0x2039, 0x040a, 0x040c, 0x040b, 0x040f, 0x0452, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022,

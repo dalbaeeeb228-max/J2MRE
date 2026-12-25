@@ -2,8 +2,8 @@ package vxp;
 
 /**
  * LZMA-alone decoder (CLDC 1.1 subset) for VXP payloads that do not start with a zlib header.
- * Port of the decoder in engine.js (yt class, At/or wrappers). Probability layout follows the
- * LZMA reference; output is kept linearly, so the whole output is the dictionary (capped by maxOut).
+ * Port of the decoder in (yt class, At/or wrappers). Probability layout follows the
+ * LZMA MRE runtime; output is kept linearly, so the whole output is the dictionary (capped by maxOut).
  */
 public final class Lzma {
 
@@ -263,7 +263,7 @@ public final class Lzma {
     }
 
     /**
-     * LZMA-alone at offset p, as engine.js At(): first without a size field (range coder at p+5, end marker
+     * LZMA-alone at offset p, as At(): first without a size field (range coder at p+5, end marker
      * required), then with the 8-byte size field (range coder at p+13). Returns null when neither decodes.
      */
     public static Result alone(byte[] f, int p, int maxOut) {
