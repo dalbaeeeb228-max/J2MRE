@@ -445,6 +445,16 @@ public final class MreApi {
             String s = trimCtl(ucs2(argOf(cpu, 0), 2048));
             cpu.r[0] = s.length() == 0 ? f.height() : f.measure(s)[1]; return true;
         }
+        if (name.equals("vm_graphic_textout_by_baseline")) {
+            // void (disp_buf, x, y, s, length, color, baseline). y is the baseline; the top edge is y minus the
+            // font's baseline offset. Same glyph path as vm_graphic_textout.
+            int dst = argOf(cpu, 0), x = argOf(cpu, 1), y = argOf(cpu, 2);
+            String raw = trimCtl(ucs2(argOf(cpu, 3), 2048));
+            String v = fn220(raw, argOf(cpu, 4), f);
+            gfx.drawTextSurface(dst, x, y - f.baseline(f.height()), v, textMaxW, fn221(argOf(cpu, 5)));
+            cpu.r[0] = 0;
+            return true;
+        }
         if (name.equals("vm_graphic_textout")) {
             int dst = argOf(cpu, 0), x = argOf(cpu, 1), y = argOf(cpu, 2);
             String raw = trimCtl(ucs2(argOf(cpu, 3), 2048));
