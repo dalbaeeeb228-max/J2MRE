@@ -18,20 +18,24 @@ final class ArmCpu {
         }
         if (!Cpu.cond(cpu, cc)) return;
         if (insn == Semihosting.SWI_WORD) { cpu.semihost.execute(cpu, pc, insn); return; }  // SWI 0x123456
-        if ((insn & 0x0FFFFFF0) == 0x012FFF10) {                   // BX Rm
-            cpu.branchExchange(reg(cpu, insn & 15, pc, 8));
-            return;
+        int top = (insn >>> 25) & 7;
+        if (top == 0) {
+            // Special encodings (BX, BLX, multiply, halfword) all have bits 27..25 == 000, so only group 0 is checked for them.
+            if ((insn & 0x0FFFFFF0) == 0x012FFF10) {                   // BX Rm
+                cpu.branchExchange(reg(cpu, insn & 15, pc, 8));
+                return;
+            }
+            if ((insn & 0x0FFFFFF0) == 0x012FFF30) {                   // BLX Rm
+                int t = reg(cpu, insn & 15, pc, 8);
+                cpu.r[14] = pc + 4;
+                cpu.branchExchange(t);
+                return;
+            }
+            if ((insn & 0x0FC000F0) == 0x00000090) { multiply(cpu, pc, insn); return; }
+            if ((insn & 0x0F8000F0) == 0x00800090) { multiplyLong(cpu, pc, insn); return; }
+            if ((insn & 0x0E000090) == 0x00000090 && ((insn >>> 5) & 3) != 0) { halfword(cpu, pc, insn); return; }
         }
-        if ((insn & 0x0FFFFFF0) == 0x012FFF30) {                   // BLX Rm
-            int t = reg(cpu, insn & 15, pc, 8);
-            cpu.r[14] = pc + 4;
-            cpu.branchExchange(t);
-            return;
-        }
-        if ((insn & 0x0FC000F0) == 0x00000090) { multiply(cpu, pc, insn); return; }
-        if ((insn & 0x0F8000F0) == 0x00800090) { multiplyLong(cpu, pc, insn); return; }
-        if ((insn & 0x0E000090) == 0x00000090 && ((insn >>> 5) & 3) != 0) { halfword(cpu, pc, insn); return; }
-        switch ((insn >>> 25) & 7) {
+        switch (top) {
             case 0: case 1: dataProcessing(cpu, pc, insn); return;
             case 2: case 3: singleTransfer(cpu, pc, insn); return;
             case 4: blockTransfer(cpu, pc, insn); return;

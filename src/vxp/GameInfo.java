@@ -39,16 +39,31 @@ public final class GameInfo {
     }
 
     /** UTF-16LE when every second byte is NUL, else one byte per char. Stops at the first NUL, drops control chars. */
+    /**
+     * Text in a tag record. UTF-16LE when at least half of the odd bytes are NUL (Latin text stored wide);
+     * otherwise plain ASCII. Characters the bitmap font cannot draw (CJK and other scripts) are dropped, and a
+     * value with nothing left to show is null, so the list never prints garbage.
+     */
     static String text(byte[] b, int p, int n) {
-        boolean wide = n >= 2;
-        for (int i = 1; i < n && i < 16; i += 2) if (b[p + i] != 0) { wide = false; break; }
         StringBuffer sb = new StringBuffer();
-        int step = wide ? 2 : 1;
-        for (int i = 0; i + (wide ? 1 : 0) < n; i += step) {
-            int c = wide ? ((b[p + i] & 0xFF) | ((b[p + i + 1] & 0xFF) << 8)) : (b[p + i] & 0xFF);
-            if (c == 0) { if (sb.length() > 0) break; continue; }   // leading NUL padding is skipped, a NUL after text ends it
-            if (c >= 32 && c != 127 && !(c >= 0xFFF0)) sb.append((char) c);
-            if (sb.length() >= 120) break;
+        int zerosOdd = 0;
+        for (int i = 1; i < n; i += 2) if (b[p + i] == 0) zerosOdd++;
+        boolean wide = n >= 2 && n % 2 == 0 && zerosOdd * 2 >= n / 2;
+        if (wide) {
+            for (int i = 0; i + 1 < n; i += 2) {
+                int c = (b[p + i] & 0xFF) | ((b[p + i + 1] & 0xFF) << 8);
+                if (c == 0) { if (sb.length() > 0) break; continue; }
+                if ((c >= 0x20 && c <= 0x7E) || (c >= 0xC0 && c <= 0xFF)) sb.append((char) c);
+                if (sb.length() >= 120) break;
+            }
+        } else {
+            for (int i = 0; i < n; i++) {
+                int c = b[p + i] & 0xFF;
+                if (c == 0) { if (sb.length() > 0) break; continue; }
+                if (c < 0x20 || c > 0x7E) return null;       // not plain ASCII: do not guess
+                sb.append((char) c);
+                if (sb.length() >= 120) break;
+            }
         }
         String s = sb.toString().trim();
         return s.length() == 0 ? null : s;

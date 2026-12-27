@@ -12,6 +12,9 @@ public final class Messages {
         if (startsWith(raw, "unimplemented API ")) {
             return "This game is not supported yet.";
         }
+        if (startsWith(raw, "boot failed (ELF): vm_exit_app")) {
+            return "This game closes itself while loading. The game's own code decides this.";
+        }
         if (raw.indexOf("instruction budget") >= 0) {
             return "The app ran too long without returning control.";
         }

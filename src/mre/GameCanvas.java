@@ -17,6 +17,10 @@ public class GameCanvas extends Canvas implements Runnable {
     }
 
     private static final int FRAME_MS = 20;
+    /** Frame presentation cap: at most one repaint per this many ms (about 30 frames per second). */
+    static final int PRESENT_MIN_MS = 33;
+    private long lastPresentMs;
+    private boolean framePending;
     private final Object lock = new Object();
     private final GameSession session;
     private final MidpAudio audio;
@@ -108,7 +112,7 @@ public class GameCanvas extends Canvas implements Runnable {
                     if (!session.running()) {
                         // Normal exit: the menu comes back with no message at all.
                         running = false;
-                        listener.gameStopped(null);
+                        listener.gameStopped(session.urlTagMissing() ? "This game needs an update URL, and its file does not include one." : null);
                         return;
                     }
                     int f = session.flushCount();
@@ -122,9 +126,17 @@ public class GameCanvas extends Canvas implements Runnable {
                 listener.gameStopped(end);
                 return;
             }
-            if (changed) {
-                countFrame();
-                repaint();
+            if (changed) framePending = true;
+            // Present a pending frame only when the cap allows it. A frame that is held back is
+            // shown on a later tick, so the newest picture always reaches the screen.
+            if (framePending) {
+                long now = System.currentTimeMillis();
+                if (lastPresentMs == 0 || now - lastPresentMs >= PRESENT_MIN_MS) {
+                    framePending = false;
+                    lastPresentMs = now;
+                    countFrame();
+                    repaint();
+                }
             }
             try {
                 Thread.sleep(FRAME_MS);

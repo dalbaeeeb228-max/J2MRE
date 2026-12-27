@@ -189,6 +189,15 @@ public final class HostLoop {
                 if (name == null) throw new IllegalStateException(Str.of("call to unassigned API address 0x", Str.hex(pc)));
                 int lr = cpu.r[14];
                 api.call(name, cpu);
+                if (api.callsSinceFlush == 20000) {
+                    warnings.addElement(Str.of("busy: 20000 API calls without a screen flush; last call ", api.lastCallName,
+                            " from 0x", Str.hex(api.lastCallLr)));
+                }
+                while (!api.wpsDeferred.isEmpty()) {
+                    int[] c = (int[]) api.wpsDeferred.elementAt(0);
+                    api.wpsDeferred.removeElementAt(0);
+                    callGuest(c[0], new int[] {c[1], c[2], c[3]});
+                }
                 if (api.exitRequested) {          // vm_exit_app (MRE runtime requestExit)
                     exitRequested = true;
                     exitReason = Str.of("vm_exit_app code=", Str.i(api.exitCode));

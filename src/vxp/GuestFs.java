@@ -732,9 +732,9 @@ public final class GuestFs {
             return target;
         }
         long pos;
-        if (target >= 0 && target <= len) pos = target;
-        else if (offset >= 0 && offset <= len) pos = offset;
-        else return -1;
+        // SDK: moving past the file bounds is an error and leaves the position unchanged.
+        if (target < 0 || target > len) return -1;
+        pos = target;
         hd.cursor = (int) pos;
         return pos;
     }

@@ -123,6 +123,7 @@ public final class GameSession {
 
     public boolean running() { return !closed && host != null && !host.exitRequested; }
     public boolean closed() { return closed; }
+    public boolean urlTagMissing() { return host != null && host.api.urlTagMissing; }
     public String exitReason() { return host == null ? "" : host.exitReason; }
     public int eventsDispatched() { return host == null ? 0 : host.eventsDispatched; }
     /** Connects the phone's audio backend. Without one, MIDI requests are only recorded. */
@@ -169,6 +170,7 @@ public final class GameSession {
             host.api.setNowMs(nowMs);
             host.api.installResources(img.resources);
             host.api.executableName = name;
+        host.api.packageBytes = file;
             HostLoop.Boot boot = host.bootCrt();
             if (boot != HostLoop.Boot.BOOTSTRAP_BOOTED) {
                 throw new IllegalStateException(new StringBuffer().append("boot failed: ").append(boot.name).append(" (").append(host.exitReason).append(")").toString());
@@ -227,6 +229,7 @@ public final class GameSession {
         host = new HostLoop(mem, heap, restoredFs(cfg, nowMs), width, height, known, 0, cfg.arenaBytes);
         host.api.setNowMs(nowMs);
         host.api.executableName = name;
+        host.api.packageBytes = file;
         ElfImage.Sec vr = img.section(".vm_res");
         if (vr != null && vr.size > 0 && vr.offset >= 0 && vr.offset < file.length) {
             byte[] blob = new byte[file.length - vr.offset];

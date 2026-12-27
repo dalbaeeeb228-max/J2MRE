@@ -82,6 +82,17 @@ public final class RawMem {
         return (r.data[o] & 0xFF) | ((r.data[o + 1] & 0xFF) << 8);
     }
 
+    /** Instruction fetch: its own region cache, so data accesses do not evict the code region. */
+    private Region lastCode;
+
+    public int fetch32(int a) {
+        Region r = lastCode;
+        if (r == null || !r.holds(a, 4)) { r = find(a, 4); lastCode = r; }
+        int o = a - r.base;
+        return (r.data[o] & 0xFF) | ((r.data[o + 1] & 0xFF) << 8)
+            | ((r.data[o + 2] & 0xFF) << 16) | ((r.data[o + 3] & 0xFF) << 24);
+    }
+
     public int r32(int a) {
         Region r = find(a, 4); int o = a - r.base;
         return (r.data[o] & 0xFF) | ((r.data[o + 1] & 0xFF) << 8)

@@ -27,7 +27,7 @@ public final class Cpu {
             ThumbCpu.exec(this, pc, hw);
         } else {
             if ((pc & 3) != 0) throw new IllegalStateException(Str.of("misaligned ARM pc 0x", Integer.toHexString(pc)));
-            int insn = mem.r32(pc);
+            int insn = mem.fetch32(pc);
             r[15] = pc + 4;
             ArmCpu.exec(this, pc, insn);
         }
@@ -127,8 +127,21 @@ public final class Cpu {
         }
     }
 
-    /** LDR word: unaligned addresses rotate the aligned word (ARMv5 behaviour). */
+    /**
+     * Rotate unaligned LDR results as ARMv5 does (the aligned word rotated by the address offset).
+     * Off by default: with the rotation, N.O.V.A, Diamond Twister 2, Dungeon hunter 3, 92020 and
+     * The Avengers fail (see the LDR alignment notes in the project wiki). Reading the four bytes at the
+     * address without rotation makes the games above run.
+     * Set to true to compare with the ARMv5 hardware behaviour.
+     */
+    public static boolean ROTATE_UNALIGNED_LDR = false;
+
+    /** Test hook: the LDR word read used by the ARM and Thumb loads. */
+    public int loadWordForTest(int addr) { return load32(addr); }
+
+    /** LDR word at addr. Unaligned addresses read the four bytes at addr (default) or rotate (ROTATE_UNALIGNED_LDR). */
     int load32(int addr) {
+        if (!ROTATE_UNALIGNED_LDR) return mem.r32(addr);
         int raw = mem.r32(addr & ~3);
         int rot = (addr & 3) * 8;
         return rot == 0 ? raw : Bits.rotateRight(raw, rot);

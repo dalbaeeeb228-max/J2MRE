@@ -260,8 +260,21 @@ public final class MreApi {
     public final Vector fileTrace = new Vector();
     /** rawExecutableName: the host supplies the VXP file name; default "app.vxp". */
     public String executableName = "app.vxp";
+    /** The package bytes of the running application (set by GameSession); used by vm_get_vm_tag. */
+    public byte[] packageBytes;
+    /** True when the game asked for tag 0x27 (update URL) and the package does not have it. */
+    public boolean urlTagMissing;
+
+    /** Busy-loop diagnostics (log only): API calls since the last screen flush, and the last one seen. */
+    public int callsSinceFlush;
+    public String lastCallName = "";
+    public int lastCallLr;
 
     public void call(String name, Cpu cpu) {
+        callsSinceFlush++;
+        lastCallName = name;
+        lastCallLr = cpu.r[14];
+        if (name.startsWith("vm_graphic_flush") || name.startsWith("vm_graphic_flatten")) callsSinceFlush = 0;
         int lr = cpu.r[14];
         int a0 = cpu.r[0], a1 = cpu.r[1], a2 = cpu.r[2], a3 = cpu.r[3];
         boolean fileApi = name.startsWith("vm_file_") || name.startsWith("vm_find_") || name.equals("vm_get_disk_free_space") || name.equals("vm_get_exec_filename");
@@ -328,6 +341,11 @@ public final class MreApi {
     /** Volume the game last set with vm_set_volume (returned by vm_get_volume). */
     private int volumeLevel;
 
+    /** Set-channel callback registered by the game (0 = none). */
+    public int wpsSetChannelCb;
+    /** Guest callbacks to run after the current API call returns: {address, arg0, arg1, arg2}. */
+    public final java.util.Vector wpsDeferred = new java.util.Vector();
+
     /** Calls the emulator cannot provide (network, SIM, SMS, file search). They fail cleanly with -1, as on a phone
      *  without that service; SMS in particular never sends anything (billing rule: vm_sms_* grants nothing). */
     static final StrSet NO_SERVICE = new StrSet(new String[] {
@@ -339,6 +357,8 @@ public final class MreApi {
             "vm_find_first_ext", "vm_find_next_ext", "vm_find_close_ext", "vm_selector_run" });
     /** Calls with no effect that succeed: proxy, screen rotation (not supported, so reported as done). */
     static final StrSet NO_EFFECT_OK = new StrSet(new String[] {
+            // Alpha-blending layer: accepted (VM_GDI_SUCCEED) but blending is not applied yet.
+            "vm_graphic_set_alpha_blending_layer",
             "vm_enable_proxy", "vm_frm_screen_rotate" });
 
     boolean callUnavailable(String name, Cpu cpu) {
@@ -451,17 +471,8 @@ public final class MreApi {
         if (name.equals("vm_get_tick_count")) { cpu.r[0] = (int) (System.currentTimeMillis() & 0x7FFFFFFFL); return true; }   // : (Date.now() & 0x7fffffff)
         if (name.equals("vm_get_sys_scene")) { cpu.r[0] = 0; return true; }   // : sets r0 = 0 only
         if (name.equals("vm_app_log")) { cpu.r[0] = 0; return true; }   // : sets r0 = 0, no other effect
-        if (name.equals("vm_get_time")) {                        // vm_get_time: 6 int32 fields, returns 0 or -1
-            int p = argOf(cpu, 0);
-            if (p == 0 || !mem.mapped(p, 28)) { cpu.r[0] = -1; return true; }
-            int[] c = civil(System.currentTimeMillis(), tzMinutes);
-            mem.w32(p, c[0] - 1900);
-            mem.w32(p + 4, c[1]);
-            mem.w32(p + 8, c[2]);
-            mem.w32(p + 12, c[3]);
-            mem.w32(p + 16, c[4]);
-            mem.w32(p + 20, c[5]);
-            cpu.r[0] = 0;
+        if (name.equals("vm_get_time")) {   // SDK vm_time_t: full year, month 1..12, 0 or -1 (see TimeApi)
+            cpu.r[0] = TimeApi.getTime(mem, argOf(cpu, 0), System.currentTimeMillis(), tzMinutes);
             return true;
         }
         if (name.equals("vm_gb2312_to_ucs2")) {                  // gbToUcs2Compat
@@ -473,7 +484,7 @@ public final class MreApi {
                 || name.equals("vm_graphic_get_img_property_ex") || name.equals("vm_dd_get_img_property")
                 || name.equals("vm_graph_get_img_property")) {   // : 24-byte property block per handle
             kind.put(name, "SRC");
-            cpu.r[0] = imgProperty(argOf(cpu, 0));
+            cpu.r[0] = imgProperty(argOf(cpu, 0), cpu.r[1] & 255);
             return true;
         }
         // ---- APIs taken from the uploaded fpmre-based code (fpmre 0.5.30 semantics) ----
@@ -747,6 +758,20 @@ public final class MreApi {
         if (callUnavailable(name, cpu)) return;
         calls.put(name, calls.containsKey(name) ? calls.get(name) + 1 : 1);
         int r0 = cpu.r[0];
+        // WPS/HTTPS: no network on this emulator. The platform answers a channel request through the
+        // registered set-channel callback with MRE_WPS_ERROR_UNKNOWN, as a phone without a data link does.
+        if (name.equals("vm_https_register_wps_cntxt_and_callback")) {
+            kind.put(name, "SRC");
+            wpsSetChannelCb = argOf(cpu, 1);
+            cpu.r[0] = 0;   // MRE_WPS_OK
+            return;
+        }
+        if (name.equals("vm_https_send_set_channel_req")) {
+            kind.put(name, "SRC");
+            if (wpsSetChannelCb != 0) wpsDeferred.addElement(new int[] {wpsSetChannelCb, r0 & 0xFFFF, 0, 1});
+            cpu.r[0] = 0;
+            return;
+        }
         if (name.equals("__vxp_resolver")) {
             kind.put(name, "SRC");
             String s = cstring(r0, 256);
@@ -819,7 +844,10 @@ public final class MreApi {
         if (name.equals("vm_file_write")) { kind.put(name, "SRC"); cpu.r[0] = fileWrite(cpu); return; }
         if (name.equals("vm_file_seek")) {
             kind.put(name, "SRC");
-            cpu.r[0] = fs.seek(r0, cpu.r[1], cpu.r[2]) != -1 ? 0 : -1;
+            // SDK bases: BASE_BEGIN=1, BASE_CURR=2, BASE_END=3 (vmio_sdk.h); GuestFs.seek takes 0=begin, 1=cur, 2=end.
+            int base = cpu.r[2];
+            int whence = base == 1 ? 0 : base == 2 ? 1 : base == 3 ? 2 : -1;
+            cpu.r[0] = whence < 0 ? -1 : (fs.seek(r0, cpu.r[1], whence) != -1 ? 0 : -1);
             return;
         }
         if (name.equals("vm_file_tell")) {
@@ -910,13 +938,15 @@ public final class MreApi {
             cpu.r[0] = gfx.blt(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), argOf(cpu,3), argOf(cpu,4), argOf(cpu,5), argOf(cpu,6), argOf(cpu,7));
             return;
         }
-        if (name.equals("vm_get_vm_tag")) { kind.put(name, "SRC"); cpu.r[0] = 0; return; }   // 
+        if (name.equals("vm_get_vm_tag")) { kind.put(name, "SRC"); cpu.r[0] = vmGetTag(r0, cpu.r[1], cpu.r[2], cpu.r[3]); if (cpu.r[1] == 0x27 && cpu.r[0] == VmTag.NOT_FOUND) urlTagMissing = true; return; }   // 
         if (name.equals("vm_get_exec_filename")) {
             kind.put(name, "SRC");
             String ex = executableName;
-            if (r0 == 0 || !mem.mapped(r0, ex.length() + 1)) { cpu.r[0] = -1; return; }
-            for (int i = 0; i < ex.length(); i++) mem.w8(r0 + i, ex.charAt(i) & 127);
-            mem.w8(r0 + ex.length(), 0);
+            // SDK: the filename is written as UCS2 (two bytes per character, zero terminator).
+            if (r0 == 0 || !mem.mapped(r0, (ex.length() + 1) * 2)) { cpu.r[0] = -1; return; }
+            for (int i = 0; i < ex.length(); i++) { int c = ex.charAt(i) & 0xFFFF; mem.w8(r0 + 2 * i, c & 255); mem.w8(r0 + 2 * i + 1, c >> 8); }
+            mem.w8(r0 + 2 * ex.length(), 0);
+            mem.w8(r0 + 2 * ex.length() + 1, 0);
             cpu.r[0] = 0;
             return;
         }
@@ -981,7 +1011,7 @@ public final class MreApi {
             if (buf != 0 && mem.mapped(buf, ssc.length() + 1)) {
                 for (int i = 0; i < ssc.length(); i++) mem.w8(buf + i, ssc.charAt(i));
                 mem.w8(buf + ssc.length(), 0);
-                cpu.r[0] = buf;
+                cpu.r[0] = 0;   // SDK (vmchset_sdk.h): returns the index of the current language, not a pointer
             } else cpu.r[0] = 0;
             return;
         }
@@ -1341,6 +1371,26 @@ public final class MreApi {
         if (fromResource && cpu.r[0] != 0) resourceImageCache.put(r0, new int[]{len, cpu.r[0]});
     }
 
+    /**
+     * vm_get_vm_tag(short *filename, int tag, void *buf, int *buf_size), SDK vmgettag.c.
+     * Only the running application's own package can be read; other names return GET_TAG_FILE_ERROR.
+     * buf == NULL reports the value length in *buf_size; otherwise the value is copied when it fits.
+     */
+    int vmGetTag(int fileNamePtr, int tag, int buf, int sizePtr) {
+        if (sizePtr == 0 || !mem.mapped(sizePtr, 4)) return VmTag.ERROR;
+        if (fileNamePtr == 0) return VmTag.FILE_ERROR;
+        String want = ucs2(fileNamePtr, 260);
+        if (!want.equalsIgnoreCase(executableName)) return VmTag.FILE_ERROR;
+        VmTag.Result r = VmTag.find(packageBytes, tag);
+        if (r.status != VmTag.TRUE) return r.status;
+        int len = r.value.length;
+        if (buf == 0) { mem.w32(sizePtr, len); return VmTag.TRUE; }
+        if (!mem.mapped(buf, len)) return VmTag.ERROR;
+        if (mem.r32(sizePtr) < len) return VmTag.INSUFFICIENT_BUF;
+        for (int i = 0; i < len; i++) mem.w8(buf + i, r.value[i] & 255);
+        return VmTag.TRUE;
+    }
+
     /** readStringAuto: UCS-2 when the bytes look like one ASCII char followed by NUL, twice; else C string. */
     String readStringAuto(int p, int max) {
         if (p == 0 || !mem.mapped(p, 1)) return "";
@@ -1356,9 +1406,9 @@ public final class MreApi {
     int loadNamedResource(int namePtr, int sizePtr) {
         if (sizePtr != 0 && !mem.mapped(sizePtr, 4)) return 0;
         String name = readStringAuto(namePtr, 256);
-        for (int i = 0; i < namedResources.length; i++) {
+        int i = namedResourceIndex(name);
+        if (i >= 0) {
             RawImage.Resource r = namedResources[i];
-            if (!r.name.equals(name) || r.offset < 0 || r.size < 0 || (long) r.offset + r.size > resourceBlobSize) continue;
             if (sizePtr != 0) mem.w32(sizePtr, r.size);
             return 0x50000000 + r.offset;   // as in 12.14: the game reads the resource in place
         }
@@ -1366,10 +1416,26 @@ public final class MreApi {
         return 0;
     }
 
+    /**
+     * Index of the named resource that is inside the blob, or -1. An exact name match wins;
+     * otherwise the name is matched without regard to ASCII case, since games request names
+     * such as TWEAKS.ARRAY for entries stored as tweaks.array (both occur in the same table).
+     */
+    int namedResourceIndex(String name) {
+        int ci = -1;
+        for (int i = 0; i < namedResources.length; i++) {
+            RawImage.Resource r = namedResources[i];
+            if (r.offset < 0 || r.size < 0 || (long) r.offset + r.size > resourceBlobSize) continue;
+            if (r.name.equals(name)) return i;
+            if (ci < 0 && r.name.equalsIgnoreCase(name)) ci = i;
+        }
+        return ci;
+    }
+
     /** resourceFind: offset of the named resource, or -1. */
     int resourceFind(String name) {
-        for (int i = 0; i < namedResources.length; i++) if (namedResources[i].name.equals(name)) return namedResources[i].offset;
-        return -1;
+        int i = namedResourceIndex(name);
+        return i < 0 ? -1 : namedResources[i].offset;
     }
 
     /** fn_2533: writes a 32-bit value at ptr when mapped. */
@@ -1427,27 +1493,29 @@ public final class MreApi {
     private final IntMap imgPropBlocks = new IntMap();
 
     /** imgProperty: writes the 24-byte block and returns its address, or 0. */
-    int imgProperty(int h) {
+    /**
+     * vm_graphic_get_img_property(hcanvas, frame_index), SDK vmddraw.c: returns a pointer to ONE static
+     * struct frame_prop that is overwritten on every call. It is not heap memory: the game must not and
+     * cannot free it, and an earlier pointer is only valid until the next call. frame_index 0 is invalid
+     * (NULL). The block lives in its own mapped region outside the guest heap, so vm_free() on it is a no-op.
+     */
+    static final int FRAME_PROP_BASE = 0x3F000000;
+    int imgProperty(int h, int frameIndex) {
+        if (frameIndex == 0) return 0;
         int w = gfx.imageWidth(h), ht = gfx.imageHeight(h);
         if (w <= 0 || ht <= 0) return 0;
-        Integer boxed = (Integer) imgPropBlocks.get(h);
-        int a;
-        if (boxed == null) {
-            a = heap.calloc(24);
-            if (a == 0) return 0;
-            imgPropBlocks.put(h, new Integer(a));
-        } else {
-            a = boxed.intValue();
-        }
-        mem.w8(a + 0, 1);
-        mem.w16(a + 2, 0);
-        mem.w16(a + 4, 0);
-        mem.w16(a + 6, w);
-        mem.w16(a + 8, ht);
-        mem.w16(a + 10, 0);
-        mem.w8(a + 12, 0);
-        mem.w16(a + 14, 0);
-        mem.w32(a + 16, w * ht * 2);
+        if (!mem.mapped(FRAME_PROP_BASE, 32)) mem.map(FRAME_PROP_BASE, 4096, false);
+        int a = FRAME_PROP_BASE;
+        mem.w8(a + 0, 1);            // flag
+        mem.w8(a + 1, 0);            // is_resize
+        mem.w16(a + 2, 0);           // left
+        mem.w16(a + 4, 0);           // top
+        mem.w16(a + 6, w);           // width
+        mem.w16(a + 8, ht);          // height
+        mem.w16(a + 10, 0);          // delay_time
+        mem.w8(a + 12, 0);           // trans_color_index
+        mem.w16(a + 14, 0);          // trans_color
+        mem.w32(a + 16, w * ht * 2); // offset (RGB565 frame size)
         return a;
     }
 

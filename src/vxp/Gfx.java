@@ -283,8 +283,14 @@ public final class Gfx {
      * copies the alpha mask. Returns the canvas handle, or 0 when decoding or allocation fails.
      */
     public int loadImage(byte[] data) {
-        GifDecoder.Result r = PngDecoder.isPng(data) ? PngDecoder.decode(data) : GifDecoder.decode(data);
-        if (r == null) return 0;
+        GifDecoder.Result r = PngDecoder.isPng(data) ? PngDecoder.decode(data)
+                : BmpDecoder.isBmp(data) ? BmpDecoder.decode(data) : GifDecoder.decode(data);
+        if (r == null) {
+            // MediaTek AB2 (signature 34 01) is not decoded yet. Return an empty fully transparent 16x16 canvas
+            // instead of 0, so the game does not dereference NULL. The picture is missing; undecodedAb2 counts it.
+            if (data.length >= 2 && (data[0] & 0xFF) == 0x34 && (data[1] & 0xFF) == 0x01) return placeholderAb2();
+            return 0;
+        }
         int h = createCanvas(r.width, r.height, NONE);
         if (h == NONE) return 0;
         Canvas c = canvas(h);
@@ -296,6 +302,19 @@ public final class Gfx {
             c.alpha = new byte[r.alpha.length];
             System.arraycopy(r.alpha, 0, c.alpha, 0, r.alpha.length);
         }
+        dirty = true;
+        return h;
+    }
+
+    /** Number of AB2 images replaced by the empty placeholder (not decoded). */
+    public static int undecodedAb2;
+
+    private int placeholderAb2() {
+        int h = createCanvas(16, 16, NONE);
+        if (h == NONE) return 0;
+        Canvas c = canvas(h);
+        c.alpha = new byte[16 * 16];      // all zero: fully transparent
+        undecodedAb2++;
         dirty = true;
         return h;
     }
