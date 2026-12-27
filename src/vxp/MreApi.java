@@ -389,6 +389,11 @@ public final class MreApi {
         }
         if (name.equals("vm_midi_pause")) { audioLog.addElement("midi-pause"); if (sink != null) sink.midiPause(); cpu.r[0] = 0; return true; }
         if (name.equals("vm_midi_resume")) { audioLog.addElement("midi-resume"); if (sink != null) sink.midiResume(); cpu.r[0] = 0; return true; }
+        if (name.equals("vm_audio_play_bytes") || name.equals("vm_audio_play_bytes_no_block")) {
+            // MP3/AAC playback is not ported. Report failure (VM_AUDIO_FAILED) instead of pretending the sound plays.
+            audioLog.addElement("audio-bytes-unsupported");
+            cpu.r[0] = -1; return true;
+        }
         if (name.equals("vm_audio_stop_all")) {
             audioLog.addElement("audio-stop");
             if (sink != null) sink.stopAll();

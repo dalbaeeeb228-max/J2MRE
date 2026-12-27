@@ -125,6 +125,15 @@ final class ArmCpu {
             value = (byte) cpu.mem.r8(addr);
         } else if (sh == 3 && l) {
             value = (short) cpu.mem.r16(addr & ~1);
+        } else if (sh == 2 && !l) {                                  // LDRD (ARMv5TE): rd and rd+1 from addr, addr+4
+            int lo = cpu.mem.r32(addr), hi = cpu.mem.r32(addr + 4);
+            if ((!p || w) && !(rn == rd || rn == rd + 1)) cpu.r[rn] = base + off;
+            cpu.r[rd] = lo;
+            cpu.r[(rd + 1) & 15] = hi;
+            return;
+        } else if (sh == 3 && !l) {                                  // STRD (ARMv5TE): store rd and rd+1
+            cpu.mem.w32(addr, reg(cpu, rd, pc, 12));
+            cpu.mem.w32(addr + 4, reg(cpu, (rd + 1) & 15, pc, 12));
         } else {
             throw unimpl(pc, insn);
         }
