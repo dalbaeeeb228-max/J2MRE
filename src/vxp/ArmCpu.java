@@ -18,30 +18,60 @@ final class ArmCpu {
         }
         if (!Cpu.cond(cpu, cc)) return;
         if (insn == Semihosting.SWI_WORD) { cpu.semihost.execute(cpu, pc, insn); return; }  // SWI 0x123456
-        int top = (insn >>> 25) & 7;
-        if (top == 0) {
-            // Special encodings (BX, BLX, multiply, halfword) all have bits 27..25 == 000, so only group 0 is checked for them.
-            if ((insn & 0x0FFFFFF0) == 0x012FFF10) {                   // BX Rm
-                cpu.branchExchange(reg(cpu, insn & 15, pc, 8));
-                return;
-            }
-            if ((insn & 0x0FFFFFF0) == 0x012FFF30) {                   // BLX Rm
+        int k = cachedKind(insn);
+        switch (k) {
+            case K_BX: cpu.branchExchange(reg(cpu, insn & 15, pc, 8)); return;
+            case K_BLX_REG: {
                 int t = reg(cpu, insn & 15, pc, 8);
                 cpu.r[14] = pc + 4;
                 cpu.branchExchange(t);
                 return;
             }
-            if ((insn & 0x0FC000F0) == 0x00000090) { multiply(cpu, pc, insn); return; }
-            if ((insn & 0x0F8000F0) == 0x00800090) { multiplyLong(cpu, pc, insn); return; }
-            if ((insn & 0x0E000090) == 0x00000090 && ((insn >>> 5) & 3) != 0) { halfword(cpu, pc, insn); return; }
-        }
-        switch (top) {
-            case 0: case 1: dataProcessing(cpu, pc, insn); return;
-            case 2: case 3: singleTransfer(cpu, pc, insn); return;
-            case 4: blockTransfer(cpu, pc, insn); return;
-            case 5: branch(cpu, pc, insn); return;
+            case K_MUL: multiply(cpu, pc, insn); return;
+            case K_MULL: multiplyLong(cpu, pc, insn); return;
+            case K_HALF: halfword(cpu, pc, insn); return;
+            case K_DP: dataProcessing(cpu, pc, insn); return;
+            case K_SINGLE: singleTransfer(cpu, pc, insn); return;
+            case K_BLOCK: blockTransfer(cpu, pc, insn); return;
+            case K_BRANCH: branch(cpu, pc, insn); return;
             default: throw unimpl(pc, insn);
         }
+    }
+
+    // Instruction classes. kindOf depends only on the instruction word, so the cache below is exact for any code.
+    static final int K_BX = 1, K_BLX_REG = 2, K_MUL = 3, K_MULL = 4, K_HALF = 5, K_DP = 6,
+        K_SINGLE = 7, K_BLOCK = 8, K_BRANCH = 9, K_UNIMPL = 10;
+
+    static int kindOf(int insn) {
+        int top = (insn >>> 25) & 7;
+        if (top == 0) {
+            if ((insn & 0x0FFFFFF0) == 0x012FFF10) return K_BX;
+            if ((insn & 0x0FFFFFF0) == 0x012FFF30) return K_BLX_REG;
+            if ((insn & 0x0FC000F0) == 0x00000090) return K_MUL;
+            if ((insn & 0x0F8000F0) == 0x00800090) return K_MULL;
+            if ((insn & 0x0E000090) == 0x00000090 && ((insn >>> 5) & 3) != 0) return K_HALF;
+        }
+        switch (top) {
+            case 0: case 1: return K_DP;
+            case 2: case 3: return K_SINGLE;
+            case 4: return K_BLOCK;
+            case 5: return K_BRANCH;
+            default: return K_UNIMPL;
+        }
+    }
+
+    // Direct-mapped cache: slot = hash(word), stores word + kind+1 (0 = empty).
+    private static final int CACHE_SIZE = 4096;
+    private static final int[] cacheWord = new int[CACHE_SIZE];
+    private static final int[] cacheKind = new int[CACHE_SIZE];
+
+    static int cachedKind(int insn) {
+        int slot = (insn ^ (insn >>> 12) ^ (insn >>> 20)) & (CACHE_SIZE - 1);
+        if (cacheKind[slot] != 0 && cacheWord[slot] == insn) return cacheKind[slot] - 1;
+        int k = kindOf(insn);
+        cacheWord[slot] = insn;
+        cacheKind[slot] = k + 1;
+        return k;
     }
 
     /** Register read as seen by an instruction fetched at pc; extra = 8 (normal) or 12 (register-shift / STR). */
