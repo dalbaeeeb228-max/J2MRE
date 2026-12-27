@@ -32,7 +32,8 @@ public final class MreApi {
             "vm_audio_set_volume_type", "vm_audio_register_interrupt_callback",
             "vm_audio_clear_interrupt_callback", "vm_audio_resume_bg_play", "vm_audio_suspend_bg_play",
             "vm_audio_terminate_background_play", "vm_midi_get_time",
-            "vm_midi_play_by_bytes_ex", "vm_audio_mixed_close", "vm_input_close_screen" });
+            "vm_midi_play_by_bytes_ex", "vm_audio_mixed_close", "vm_input_close_screen",
+            "vm_vibrator_once" });   // void in the SDK; this port has no vibrator, so the request is dropped
 
     private final RawMem mem;
     public final Gfx gfx;
