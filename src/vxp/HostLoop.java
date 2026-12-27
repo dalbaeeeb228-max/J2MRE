@@ -142,10 +142,18 @@ public final class HostLoop {
     }
 
     /** MRE runtime callGuest: runs guest code at addr until it returns to HALT; restores pc/lr/thumb/halted on return. */
+    /** Static base of an ELF image (RWPI); -1 for RAW images. Callbacks from the host run with it in r9. */
+    private int elfStaticBase = -1;
+
     public int callGuest(int addr, int[] args) {
         if (addr == 0) throw new IllegalStateException("Guest function address is null");
         int savedPc = cpu.r[15], savedLr = cpu.r[14];
         boolean savedThumb = cpu.thumb, savedHalted = halted;
+        // A host-initiated callback (no guest frame above it) of an ELF game starts like the boot does: r9 is the
+        // static base and sp sits below the top of the stack, so the callee's frame lives inside the stack region.
+        boolean topLevel = elfStaticBase != -1 && savedLr == HALT;
+        int savedSp = cpu.r[13], savedR9 = cpu.r[9];
+        if (topLevel) { cpu.r[13] = ELF_STACK_TOP - 8; cpu.r[9] = elfStaticBase; }
         for (int i = 0; i < 4; i++) cpu.r[i] = i < args.length ? args[i] : 0;
         cpu.r[14] = HALT;
         cpu.thumb = (addr & 1) != 0;
@@ -237,6 +245,7 @@ public final class HostLoop {
             cpu.r[14] = savedLr;
             cpu.thumb = savedThumb;
             halted = savedHalted;
+            if (topLevel) { cpu.r[13] = savedSp; cpu.r[9] = savedR9; }
         }
         if (TRACE) addCapped(trace, new StringBuffer().append("callGuest return r0=").append(hex8(result)).append(" restored=").append(!exitRequested ? "true" : "false").toString());
         return result;
@@ -295,6 +304,7 @@ public final class HostLoop {
         cpu.r[13] = sp;
         cpu.r[14] = HALT;
         if (staticBase != -1) {                                    // $t and bootElf static-base words
+            elfStaticBase = staticBase;
             cpu.r[9] = staticBase;
             int a = sp - 8;
             mem.w32(a, 0);
