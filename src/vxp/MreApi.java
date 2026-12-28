@@ -355,12 +355,15 @@ public final class MreApi {
             "vm_sim_card_count", "vm_sim_max_card_count",
             "vm_sms_delete_msg", "vm_sms_get_box_size", "vm_sms_get_msg_id", "vm_sms_read_msg",
             "vm_sms_clear_interrupt_event_handler", "vm_sms_set_interrupt_event_handler",
-            "vm_find_first_ext", "vm_find_next_ext", "vm_find_close_ext", "vm_selector_run" });
+            "vm_find_first_ext", "vm_find_next_ext", "vm_find_close_ext", "vm_selector_run",
+            // UDP: no network in the emulator; fpmre refuses create/sendto/recvfrom the same way.
+            "vm_udp_create", "vm_udp_sendto", "vm_udp_recvfrom" });
     /** Calls with no effect that succeed: proxy, screen rotation (not supported, so reported as done). */
     static final StrSet NO_EFFECT_OK = new StrSet(new String[] {
             // Alpha-blending layer: accepted (VM_GDI_SUCCEED) but blending is not applied yet.
             "vm_graphic_set_alpha_blending_layer",
-            "vm_enable_proxy", "vm_frm_screen_rotate" });
+            "vm_enable_proxy", "vm_frm_screen_rotate",
+            "vm_udp_close" });
 
     boolean callUnavailable(String name, Cpu cpu) {
         if (NO_SERVICE.contains(name)) { kind.put(name, "SRC"); cpu.r[0] = -1; return true; }
@@ -391,9 +394,13 @@ public final class MreApi {
         if (name.equals("vm_midi_pause")) { audioLog.addElement("midi-pause"); if (sink != null) sink.midiPause(); cpu.r[0] = 0; return true; }
         if (name.equals("vm_midi_resume")) { audioLog.addElement("midi-resume"); if (sink != null) sink.midiResume(); cpu.r[0] = 0; return true; }
         if (name.equals("vm_audio_play_bytes") || name.equals("vm_audio_play_bytes_no_block")) {
-            // MP3/AAC playback is not ported. Report failure (VM_AUDIO_FAILED) instead of pretending the sound plays.
-            audioLog.addElement("audio-bytes-unsupported");
-            cpu.r[0] = -1; return true;
+            // VM_FORMAT_WAV (13) goes to the phone backend. MP3/AAC/AMR are not ported: report failure
+            // (VM_AUDIO_FAILED) instead of pretending the sound plays.
+            int ptr = cpu.r[0], len = cpu.r[1], format = cpu.r[2] & 0xFF;
+            byte[] data = format == 13 && len > 0 && len <= GuestFs.IO_LIMIT ? readBytesOrNull(ptr, len) : null;
+            boolean ok = data != null && sink != null && sink.wavPlay(data, false);
+            audioLog.addElement(ok ? "audio-wav-played" : "audio-bytes-unsupported");
+            cpu.r[0] = ok ? 0 : -1; return true;
         }
         if (name.equals("vm_audio_stop_all")) {
             audioLog.addElement("audio-stop");
@@ -1033,6 +1040,8 @@ public final class MreApi {
         }
         if (name.equals("vm_has_sim_card") || name.equals("vm_get_sim_card_status")) { kind.put(name, "SRC"); cpu.r[0] = 1; return; }
         if (name.equals("vm_is_support_wifi") || name.equals("vm_wifi_is_connected")) { kind.put(name, "SRC"); cpu.r[0] = 0; return; }
+        // Battery level: a fixed 80% as in fpmre (the emulator has no battery to report).
+        if (name.equals("vm_get_battery_level")) { kind.put(name, "SRC"); cpu.r[0] = 80; return; }
         if (name.equals("vm_graphic_set_pixel")) {
             kind.put(name, "SRC"); cpu.r[0] = gfx.setPixel(argOf(cpu,0), argOf(cpu,1), argOf(cpu,2), teColor(argOf(cpu,3))); return;
         }

@@ -635,7 +635,7 @@ public final class GuestFs {
         if (writable) {
             if ((node != null && !node.dir && (attributesForNode(n) & ATTR_READ_ONLY) != 0)
                     || (node != null && node.dir)
-                    || (node == null && (mode & (MODE_CREATE | MODE_APPEND)) == 0))
+                    || (node == null && (mode & (MODE_CREATE | MODE_APPEND | MODE_WRITE)) == 0))  // MODE_WRITE creates a missing file (fpmre/MREmu behaviour)
                 return -1;
             Node parent = ensureParents(n);
             if (parent == null) return -1;

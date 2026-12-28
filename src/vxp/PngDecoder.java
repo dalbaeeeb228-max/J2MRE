@@ -56,7 +56,7 @@ public final class PngDecoder {
             p = data + len + 4;   // skip CRC
         }
         if (!sawIend || w <= 0 || h <= 0 || w > 4096 || h > 4096 || (long) w * h > MAX_PIXELS) return null;
-        if (interlace != 0 || idat.length == 0) return null;
+        if (idat.length == 0) return null;
         int channels;
         switch (ctype) {
             case 0: channels = 1; break;
@@ -72,9 +72,16 @@ public final class PngDecoder {
         }
         if (ctype == 3 && depth != 1 && depth != 2 && depth != 4 && depth != 8) return null;
         int bitsPerPixel = channels * depth;
-        int stride = (w * bitsPerPixel + 7) / 8;
         int bpp = Math.max(1, bitsPerPixel / 8);
-        int maxOut = h * (stride + 1);
+        // Non-interlaced: one pass covering the whole image. Interlaced: Adam7 passes {xStart, yStart, dx, dy}.
+        int[][] passes = interlace != 0 ? ADAM7 : new int[][] { {0, 0, 1, 1} };
+        long maxOutL = 0;
+        for (int[] ps : passes) {
+            int pw = passSize(w, ps[0], ps[2]), ph = passSize(h, ps[1], ps[3]);
+            if (pw > 0 && ph > 0) maxOutL += (long) ph * ((pw * (long) bitsPerPixel + 7) / 8 + 1);
+        }
+        if (maxOutL > Integer.MAX_VALUE / 2) return null;
+        int maxOut = (int) maxOutL;
         byte[] raw;
         try {
             raw = ZInflate.inflateZlib(idat, 0, maxOut, new int[1]);
@@ -83,16 +90,41 @@ public final class PngDecoder {
         }
         if (raw == null || raw.length < maxOut) return null;
 
-        byte[] cur = new byte[stride];
-        byte[] prev = new byte[stride];
         int[] px = new int[w * h];
         byte[] alpha = new byte[w * h];
-        boolean anyTransparent = false;
-        int in = 0;
-        for (int y = 0; y < h; y++) {
-            int filter = raw[in++] & 0xFF;
+        boolean[] anyT = new boolean[1];
+        int off = 0;
+        for (int[] ps : passes) {
+            int pw = passSize(w, ps[0], ps[2]), ph = passSize(h, ps[1], ps[3]);
+            if (pw == 0 || ph == 0) continue;
+            off = decodePass(raw, off, pw, ph, ps[0], ps[1], ps[2], ps[3], w, bitsPerPixel, bpp, depth, ctype,
+                    pal, trns, px, alpha, anyT);
+            if (off < 0) return null;
+        }
+        return new GifDecoder.Result(w, h, px, anyT[0] ? alpha : null);
+    }
+
+    /** Adam7 pass layout: {xStart, yStart, xStep, yStep}. */
+    private static final int[][] ADAM7 = {
+        {0, 0, 8, 8}, {4, 0, 8, 8}, {0, 4, 4, 8}, {2, 0, 4, 4}, {0, 2, 2, 4}, {1, 0, 2, 2}, {0, 1, 1, 2}
+    };
+
+    /** Number of pixels a pass covers along one axis. */
+    private static int passSize(int size, int start, int step) {
+        return size <= start ? 0 : (size - start + step - 1) / step;
+    }
+
+    /** Unfilters one pass starting at raw[off] and writes its pixels; returns the offset after it, or -1 on error. */
+    private static int decodePass(byte[] raw, int off, int pw, int ph, int xs, int ys, int dx, int dy, int w,
+                                  int bitsPerPixel, int bpp, int depth, int ctype, int[] pal, byte[] trns,
+                                  int[] px, byte[] alpha, boolean[] anyT) {
+        int stride = (pw * bitsPerPixel + 7) / 8;
+        byte[] cur = new byte[stride];
+        byte[] prev = new byte[stride];
+        for (int y = 0; y < ph; y++) {
+            int filter = raw[off++] & 0xFF;
             for (int x = 0; x < stride; x++) {
-                int v = raw[in + x] & 0xFF;
+                int v = raw[off + x] & 0xFF;
                 int a = x >= bpp ? cur[x - bpp] & 0xFF : 0;
                 int b = prev[x] & 0xFF;
                 int c = x >= bpp ? prev[x - bpp] & 0xFF : 0;
@@ -103,13 +135,13 @@ public final class PngDecoder {
                     case 2: r = v + b; break;
                     case 3: r = v + ((a + b) >> 1); break;
                     case 4: r = v + paeth(a, b, c); break;
-                    default: return null;
+                    default: return -1;
                 }
                 cur[x] = (byte) r;
             }
-            in += stride;
-            for (int x = 0; x < w; x++) {
-                int i = y * w + x;
+            off += stride;
+            for (int x = 0; x < pw; x++) {
+                int i = (ys + y * dy) * w + (xs + x * dx);
                 int r, g, b, al = 255;
                 if (ctype == 3) {
                     int idx = sample(cur, x, depth);
@@ -135,11 +167,11 @@ public final class PngDecoder {
                 }
                 px[i] = ((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3);
                 alpha[i] = (byte) (al >= 128 ? 255 : 0);
-                if (al < 128) anyTransparent = true;
+                if (al < 128) anyT[0] = true;
             }
             byte[] t = prev; prev = cur; cur = t;
         }
-        return new GifDecoder.Result(w, h, px, anyTransparent ? alpha : null);
+        return off;
     }
 
     /** Sample i of a row packed at the given bit depth (MSB first). */
