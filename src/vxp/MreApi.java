@@ -394,12 +394,14 @@ public final class MreApi {
         if (name.equals("vm_midi_pause")) { audioLog.addElement("midi-pause"); if (sink != null) sink.midiPause(); cpu.r[0] = 0; return true; }
         if (name.equals("vm_midi_resume")) { audioLog.addElement("midi-resume"); if (sink != null) sink.midiResume(); cpu.r[0] = 0; return true; }
         if (name.equals("vm_audio_play_bytes") || name.equals("vm_audio_play_bytes_no_block")) {
-            // VM_FORMAT_WAV (13) goes to the phone backend. MP3/AAC/AMR are not ported: report failure
-            // (VM_AUDIO_FAILED) instead of pretending the sound plays.
+            // Sampled formats go to the phone backend as their MIDP content type. Whatever the phone refuses
+            // reports failure (VM_AUDIO_FAILED) instead of pretending the sound plays.
             int ptr = cpu.r[0], len = cpu.r[1], format = cpu.r[2] & 0xFF;
-            byte[] data = format == 13 && len > 0 && len <= GuestFs.IO_LIMIT ? readBytesOrNull(ptr, len) : null;
-            boolean ok = data != null && sink != null && sink.wavPlay(data, false);
-            audioLog.addElement(ok ? "audio-wav-played" : "audio-bytes-unsupported");
+            String type = format == 13 ? "audio/x-wav" : format == 5 ? "audio/mpeg"
+                    : format == 3 ? "audio/amr" : format == 6 ? "audio/aac" : null;
+            byte[] data = type != null && len > 0 && len <= GuestFs.IO_LIMIT ? readBytesOrNull(ptr, len) : null;
+            boolean ok = data != null && sink != null && sink.samplePlay(data, type, false);
+            audioLog.addElement(ok ? "audio-played" : "audio-bytes-unsupported");  // no string concatenation: CLDC has no StringBuilder
             cpu.r[0] = ok ? 0 : -1; return true;
         }
         if (name.equals("vm_audio_stop_all")) {

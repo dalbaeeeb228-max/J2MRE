@@ -80,10 +80,10 @@ public final class MidpAudio implements AudioSink {
         }
     }
 
-    public boolean wavPlay(byte[] data, boolean loop) {
+    public boolean samplePlay(byte[] data, String contentType, boolean loop) {
         closePlayer();
         try {
-            Player p = Manager.createPlayer(new ByteArrayInputStream(data), "audio/x-wav");
+            Player p = Manager.createPlayer(new ByteArrayInputStream(data), contentType);
             p.realize();
             p.prefetch();
             p.start();
