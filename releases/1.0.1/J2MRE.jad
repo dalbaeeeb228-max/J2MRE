@@ -1,0 +1,9 @@
+MIDlet-1: J2MRE, /icon.png, mre.MreLauncher
+MIDlet-Name: J2MRE
+MIDlet-Version: 1.0.1
+MIDlet-Vendor: Dalbaeeeb228
+MIDlet-Icon: /icon.png
+MicroEdition-Configuration: CLDC-1.1
+MicroEdition-Profile: MIDP-2.0
+MIDlet-Jar-URL: J2MRE.jar
+MIDlet-Jar-Size: 162550
