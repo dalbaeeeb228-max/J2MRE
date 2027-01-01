@@ -260,7 +260,8 @@ public final class Gfx {
     }
 
     /**
-     * setCanvasTransparentColor: stores color & 0xFFFF (or -1), clears alpha.
+     * setCanvasTransparentColor: stores color & 0xFFFF (or -1) as the canvas's key colour.
+     * The alpha mask is left untouched; per-pixel alpha from loadImage still applies.
      * Returns 0, or -1 when no canvas has the handle.
      */
     public int setCanvasTransparentColor(int handle, int color) {
@@ -296,14 +297,41 @@ public final class Gfx {
         Canvas c = canvas(h);
         for (int i = 0; i < r.pixels.length; i++) mem.w16(c.buf + 2 * i, r.pixels[i]);
         if (r.transparentColor565 >= 0) c.transparent = r.transparentColor565;
-        if (r.alpha == null) {
+        // A decoded mask wins. Without one, magenta pixels (the MRE transparent key) become transparent.
+        byte[] alpha = r.alpha != null ? r.alpha : magentaKeyAlpha(r.pixels);
+        if (alpha == null) {
             c.alpha = null;
         } else {
-            c.alpha = new byte[r.alpha.length];
-            System.arraycopy(r.alpha, 0, c.alpha, 0, r.alpha.length);
+            c.alpha = new byte[alpha.length];
+            System.arraycopy(alpha, 0, c.alpha, 0, alpha.length);
         }
         dirty = true;
         return h;
+    }
+
+    /** The MRE transparent key in RGB565: magenta (255, 0, 255). */
+    public static final int MAGENTA_565 = 0xF81F;
+
+    /**
+     * Alpha mask for a decoded image with no mask of its own: 0 where the pixel is the magenta key, 255 elsewhere.
+     * Null when no pixel has the key, so opaque images keep no mask.
+     */
+    public static byte[] magentaKeyAlpha(int[] px) {
+        boolean any = false;
+        for (int p : px) {
+            if ((p & 0xFFFF) == MAGENTA_565) {
+                any = true;
+                break;
+            }
+        }
+        if (!any) {
+            return null;
+        }
+        byte[] a = new byte[px.length];
+        for (int i = 0; i < px.length; i++) {
+            a[i] = (byte) ((px[i] & 0xFFFF) == MAGENTA_565 ? 0 : 255);
+        }
+        return a;
     }
 
     /** Number of AB2 images replaced by the empty placeholder (not decoded). */
